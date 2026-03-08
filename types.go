@@ -52,9 +52,10 @@ type TurnResponse struct {
 // Result holds the final output of a completed questionnaire.
 type Result struct {
 	// Data is the caller's struct populated with extracted structured data.
-	Data any
+	// When stored in a Session, this should be json.RawMessage for msgpack compatibility.
+	Data any `msgpack:"data"`
 	// Summary is a detailed LLM-generated markdown narrative of what was learned.
-	Summary string
+	Summary string `msgpack:"summary"`
 }
 
 // SubmitResponse is returned from Engine.Submit with the next questions, progress, and optional result.
