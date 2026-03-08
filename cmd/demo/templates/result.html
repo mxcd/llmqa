@@ -1,0 +1,16 @@
+{{define "result"}}
+<div class="result-card">
+    <h2>Results</h2>
+    {{if .Result}}
+    <div class="result-summary">
+        <h3>Summary</h3>
+        <p>{{.Result.Summary}}</p>
+    </div>
+    <div class="result-data">
+        <h3>Structured Data</h3>
+        <pre>{{formatJSON .Result.Data}}</pre>
+    </div>
+    {{end}}
+    <a href="/" class="btn">Start New</a>
+</div>
+{{end}}

@@ -1,0 +1,42 @@
+{{define "chat"}}
+<div id="progress-bar">
+    {{template "progress-bar-content" .}}
+</div>
+
+<div id="chat-messages" class="chat-area">
+    {{range .Questions}}
+    <div class="chat-bubble assistant">{{.Text}}</div>
+    {{end}}
+</div>
+
+<div id="question-area">
+    {{template "question-input" .}}
+</div>
+{{end}}
+
+{{define "chat-turn"}}
+<div class="chat-bubble user">{{.Answer}}</div>
+{{if .Done}}
+{{template "result" .}}
+{{else}}
+{{range .Questions}}
+<div class="chat-bubble assistant">{{.Text}}</div>
+{{end}}
+{{end}}
+
+<div id="progress-bar" hx-swap-oob="innerHTML">
+    {{template "progress-bar-content" .}}
+</div>
+
+<div id="question-area" hx-swap-oob="innerHTML">
+    {{if .Done}}
+    <p class="complete-message">Questionnaire complete!</p>
+    {{else}}
+    {{template "question-input" .}}
+    {{end}}
+</div>
+{{end}}
+
+{{define "error"}}
+<div class="error-message">Error: {{.Error}}</div>
+{{end}}

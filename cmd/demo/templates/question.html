@@ -1,0 +1,20 @@
+{{define "question-input"}}
+{{if .CurrentQuestion}}
+{{if eq .CurrentQuestion.Type "multiple_choice"}}
+<div class="mc-options">
+    {{range $i, $opt := .CurrentQuestion.Options}}
+    <form hx-post="/submit" hx-target="#chat-messages" hx-swap="beforeend">
+        <input type="hidden" name="session_id" value="{{$.SessionID}}">
+        <button type="submit" name="answer" value="{{$i}}" class="mc-button">{{$opt}}</button>
+    </form>
+    {{end}}
+</div>
+{{else}}
+<form hx-post="/submit" hx-target="#chat-messages" hx-swap="beforeend" class="answer-form">
+    <input type="hidden" name="session_id" value="{{.SessionID}}">
+    <input type="text" name="answer" placeholder="Type your answer..." autocomplete="off" class="answer-input" required>
+    <button type="submit" class="btn">Send</button>
+</form>
+{{end}}
+{{end}}
+{{end}}

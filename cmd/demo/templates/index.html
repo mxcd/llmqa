@@ -1,0 +1,18 @@
+{{define "index"}}
+<form hx-post="/start" hx-target="#main-content" hx-swap="innerHTML" class="goal-form">
+    <label for="preset">Select a preset goal:</label>
+    <select name="preset" id="preset" onchange="document.getElementById('custom-goal').style.display = this.value === 'custom' ? 'block' : 'none'">
+        {{range $i, $p := .Presets}}
+        <option value="{{$i}}">{{$p.Name}}</option>
+        {{end}}
+        <option value="custom">Custom</option>
+    </select>
+
+    <div id="custom-goal" style="display: none;">
+        <label for="custom_goal">Describe your goal:</label>
+        <textarea name="custom_goal" id="custom_goal" rows="4" placeholder="Enter a custom questionnaire goal..."></textarea>
+    </div>
+
+    <button type="submit" class="btn">Start Questionnaire</button>
+</form>
+{{end}}
