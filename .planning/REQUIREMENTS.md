@@ -41,8 +41,8 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Question Strategy
 
-- [ ] **QSTR-01**: Predefined questions support three modes: guidance-only, contextual, and prioritized
-- [ ] **QSTR-02**: Question generation strategy is configurable: generate-all, predefined-only, or hybrid
+- [x] **QSTR-01**: Predefined questions support three modes: guidance-only, contextual, and prioritized
+- [x] **QSTR-02**: Question generation strategy is configurable: generate-all, predefined-only, or hybrid
 - [x] **QSTR-03**: Each turn returns one question type only (freeform OR multiple choice)
 
 ### Demo
@@ -111,8 +111,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SEC-01 | Phase 1 | Complete |
 | SEC-02 | Phase 4 | Pending |
 | SEC-03 | Phase 4 | Pending |
-| QSTR-01 | Phase 3 | Pending |
-| QSTR-02 | Phase 3 | Pending |
+| QSTR-01 | Phase 3 | Complete |
+| QSTR-02 | Phase 3 | Complete |
 | QSTR-03 | Phase 2 | Complete |
 | DEMO-01 | Phase 4 | Pending |
 | DEMO-02 | Phase 4 | Pending |
