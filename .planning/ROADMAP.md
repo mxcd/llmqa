@@ -75,11 +75,11 @@ Plans:
   3. Demo UI shows the full question-answer flow with progress and displays completion results
   4. User input is scanned for known prompt injection patterns before reaching the LLM
   5. LLM output is validated to ensure no prompt leakage or instruction disclosure
-**Plans**: TBD
+**Plans:** 2 plans
 
 Plans:
-- [ ] 04-01: TBD
-- [ ] 04-02: TBD
+- [ ] 04-01-PLAN.md — Input scanning, output validation, and engine security options (SEC-02, SEC-03)
+- [ ] 04-02-PLAN.md — HTMX demo server with goal presets, chat UI, and end-to-end flow (DEMO-01, DEMO-02, DEMO-03)
 
 ## Progress
 
