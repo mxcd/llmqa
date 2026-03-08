@@ -1,6 +1,19 @@
 package llmqa
 
-import "net/http"
+import (
+	"net/http"
+	"time"
+)
+
+// EngineOption configures an Engine.
+type EngineOption func(*Engine)
+
+// WithTTL sets the session TTL (default: 24h).
+func WithTTL(d time.Duration) EngineOption {
+	return func(e *Engine) {
+		e.ttl = d
+	}
+}
 
 // ProviderOption configures an OpenRouterProvider.
 type ProviderOption func(*OpenRouterProvider)
