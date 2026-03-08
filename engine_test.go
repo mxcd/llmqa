@@ -717,6 +717,619 @@ func TestEngineMultiTurnFullLifecycle(t *testing.T) {
 	}
 }
 
+func TestEngineFinalizeActiveSession(t *testing.T) {
+	store, _ := setupTestStore(t)
+	provider := &engineMockProvider{
+		responses: []*TurnResponse{
+			// Start response
+			{
+				Questions: []Question{{Text: "What is your name?", Type: QuestionTypeFreeform}},
+				Progress:  30,
+			},
+			// Submit response
+			{
+				Questions: []Question{{Text: "What is your age?", Type: QuestionTypeFreeform}},
+				Progress:  60,
+			},
+			// Finalize response
+			{
+				Questions: nil,
+				Progress:  100,
+				Result: &TurnResult{
+					Data:    json.RawMessage(`{"name":"Alice","age":null}`),
+					Summary: "Collected name, age unknown",
+				},
+			},
+		},
+	}
+	engine := NewEngine(provider, store)
+	ctx := context.Background()
+
+	goal := &Goal{Description: "Collect info", ResultSchema: struct {
+		Name string `json:"name"`
+		Age  int    `json:"age"`
+	}{}}
+	sessionID, _, err := engine.Start(ctx, goal)
+	if err != nil {
+		t.Fatalf("Start error: %v", err)
+	}
+
+	// Submit one answer
+	_, err = engine.Submit(ctx, sessionID, "Alice")
+	if err != nil {
+		t.Fatalf("Submit error: %v", err)
+	}
+
+	// Finalize early
+	resp, err := engine.Finalize(ctx, sessionID)
+	if err != nil {
+		t.Fatalf("Finalize error: %v", err)
+	}
+
+	if !resp.Done {
+		t.Error("expected Done=true from Finalize")
+	}
+	if resp.Result == nil {
+		t.Fatal("expected non-nil Result from Finalize")
+	}
+	if resp.Result.Summary != "Collected name, age unknown" {
+		t.Errorf("expected summary 'Collected name, age unknown', got %q", resp.Result.Summary)
+	}
+	if len(resp.Questions) != 0 {
+		t.Errorf("expected empty Questions from Finalize, got %d", len(resp.Questions))
+	}
+}
+
+func TestEngineFinalizeIdempotent(t *testing.T) {
+	store, _ := setupTestStore(t)
+	provider := &engineMockProvider{
+		responses: []*TurnResponse{
+			// Start response
+			{
+				Questions: []Question{{Text: "Q1?", Type: QuestionTypeFreeform}},
+				Progress:  50,
+			},
+			// Finalize response (only one LLM call expected)
+			{
+				Questions: nil,
+				Progress:  100,
+				Result: &TurnResult{
+					Data:    json.RawMessage(`{"x":"y"}`),
+					Summary: "partial result",
+				},
+			},
+		},
+	}
+	engine := NewEngine(provider, store)
+	ctx := context.Background()
+
+	goal := &Goal{Description: "Idempotent test", ResultSchema: struct{ X string }{}}
+	sessionID, _, err := engine.Start(ctx, goal)
+	if err != nil {
+		t.Fatalf("Start error: %v", err)
+	}
+
+	// First finalize -- makes LLM call
+	resp1, err := engine.Finalize(ctx, sessionID)
+	if err != nil {
+		t.Fatalf("Finalize 1 error: %v", err)
+	}
+	if !resp1.Done {
+		t.Error("expected Done=true")
+	}
+
+	// Second finalize -- should NOT make another LLM call
+	resp2, err := engine.Finalize(ctx, sessionID)
+	if err != nil {
+		t.Fatalf("Finalize 2 error: %v", err)
+	}
+	if !resp2.Done {
+		t.Error("expected Done=true on second finalize")
+	}
+	if resp2.Result == nil {
+		t.Fatal("expected non-nil Result on second finalize")
+	}
+	if resp2.Result.Summary != "partial result" {
+		t.Errorf("expected same summary, got %q", resp2.Result.Summary)
+	}
+
+	// Verify only 2 provider calls were made (Start + first Finalize, not second)
+	provider.mu.Lock()
+	callCount := len(provider.requests)
+	provider.mu.Unlock()
+	if callCount != 2 {
+		t.Errorf("expected 2 provider calls (Start + Finalize), got %d", callCount)
+	}
+}
+
+func TestEngineFinalizeNonExistentSession(t *testing.T) {
+	store, _ := setupTestStore(t)
+	provider := &engineMockProvider{}
+	engine := NewEngine(provider, store)
+	ctx := context.Background()
+
+	_, err := engine.Finalize(ctx, "nonexistent-id")
+	if err == nil {
+		t.Fatal("expected error for non-existent session")
+	}
+	if !contains(err.Error(), "session not found") {
+		t.Errorf("expected error containing 'session not found', got %q", err.Error())
+	}
+}
+
+func TestEngineFinalizeIncludesMessages(t *testing.T) {
+	store, _ := setupTestStore(t)
+	provider := &engineMockProvider{
+		responses: []*TurnResponse{
+			{
+				Questions: []Question{{Text: "Q1?", Type: QuestionTypeFreeform}},
+				Progress:  30,
+			},
+			{
+				Questions: []Question{{Text: "Q2?", Type: QuestionTypeFreeform}},
+				Progress:  60,
+			},
+			{
+				Questions: nil,
+				Progress:  100,
+				Result:    &TurnResult{Data: json.RawMessage(`{}`), Summary: "done"},
+			},
+		},
+	}
+	engine := NewEngine(provider, store)
+	ctx := context.Background()
+
+	goal := &Goal{Description: "Messages test", ResultSchema: struct{ X string }{}}
+	sessionID, _, err := engine.Start(ctx, goal)
+	if err != nil {
+		t.Fatalf("Start error: %v", err)
+	}
+
+	_, err = engine.Submit(ctx, sessionID, "answer1")
+	if err != nil {
+		t.Fatalf("Submit error: %v", err)
+	}
+
+	_, err = engine.Finalize(ctx, sessionID)
+	if err != nil {
+		t.Fatalf("Finalize error: %v", err)
+	}
+
+	// The finalize request (3rd call) should include conversation messages
+	provider.mu.Lock()
+	finalizeReq := provider.requests[2]
+	provider.mu.Unlock()
+
+	if len(finalizeReq.Messages) != 2 {
+		t.Fatalf("expected 2 messages in finalize request, got %d", len(finalizeReq.Messages))
+	}
+}
+
+func TestEngineFinalizeUsesFinalizationPrompt(t *testing.T) {
+	store, _ := setupTestStore(t)
+	provider := &engineMockProvider{
+		responses: []*TurnResponse{
+			{
+				Questions: []Question{{Text: "Q1?", Type: QuestionTypeFreeform}},
+				Progress:  30,
+			},
+			{
+				Questions: nil,
+				Progress:  100,
+				Result:    &TurnResult{Data: json.RawMessage(`{}`), Summary: "done"},
+			},
+		},
+	}
+	engine := NewEngine(provider, store)
+	ctx := context.Background()
+
+	goal := &Goal{Description: "Prompt test", ResultSchema: struct{ X string }{}}
+	sessionID, _, err := engine.Start(ctx, goal)
+	if err != nil {
+		t.Fatalf("Start error: %v", err)
+	}
+
+	_, err = engine.Finalize(ctx, sessionID)
+	if err != nil {
+		t.Fatalf("Finalize error: %v", err)
+	}
+
+	// The finalize request should use SystemPrompt with finalization section
+	provider.mu.Lock()
+	finalizeReq := provider.requests[1]
+	provider.mu.Unlock()
+
+	if finalizeReq.SystemPrompt == "" {
+		t.Fatal("expected non-empty SystemPrompt on finalize request")
+	}
+	if !contains(finalizeReq.SystemPrompt, "FINALIZATION") {
+		t.Error("expected SystemPrompt to contain 'FINALIZATION'")
+	}
+}
+
+func TestEngineStartStoresPredefinedQuestionsAndStrategy(t *testing.T) {
+	store, _ := setupTestStore(t)
+	provider := &engineMockProvider{
+		responses: []*TurnResponse{
+			{
+				Questions: []Question{{Text: "Q1?", Type: QuestionTypeFreeform}},
+				Progress:  20,
+			},
+		},
+	}
+	engine := NewEngine(provider, store)
+	ctx := context.Background()
+
+	predefined := []PredefinedQuestion{
+		{Question: Question{Text: "Favorite color?", Type: QuestionTypeFreeform}, Mode: ModeGuidance},
+		{Question: Question{Text: "Pick size:", Type: QuestionTypeMultipleChoice, Options: []string{"S", "M", "L"}}, Mode: ModePrioritized},
+	}
+	goal := &Goal{
+		Description:        "Store test",
+		ResultSchema:       struct{ Color string }{},
+		PredefinedQuestions: predefined,
+		Strategy:           StrategyHybrid,
+	}
+
+	sessionID, _, err := engine.Start(ctx, goal)
+	if err != nil {
+		t.Fatalf("Start error: %v", err)
+	}
+
+	session, err := store.Get(ctx, sessionID)
+	if err != nil {
+		t.Fatalf("failed to get session: %v", err)
+	}
+
+	if len(session.PredefinedQuestions) != 2 {
+		t.Fatalf("expected 2 predefined questions stored, got %d", len(session.PredefinedQuestions))
+	}
+	if session.Strategy != StrategyHybrid {
+		t.Errorf("expected strategy 'hybrid', got %q", session.Strategy)
+	}
+	if session.PredefinedQuestions[0].Text != "Favorite color?" {
+		t.Errorf("expected first predefined question text 'Favorite color?', got %q", session.PredefinedQuestions[0].Text)
+	}
+}
+
+func TestEngineStartWithStrategyGenerateNoRegression(t *testing.T) {
+	store, _ := setupTestStore(t)
+	provider := &engineMockProvider{
+		responses: []*TurnResponse{
+			{
+				Questions: []Question{{Text: "Q1?", Type: QuestionTypeFreeform}},
+				Progress:  20,
+			},
+		},
+	}
+	engine := NewEngine(provider, store)
+	ctx := context.Background()
+
+	// Default strategy (empty == StrategyGenerate)
+	goal := &Goal{Description: "Default test", ResultSchema: struct{ X string }{}}
+	sessionID, questions, err := engine.Start(ctx, goal)
+	if err != nil {
+		t.Fatalf("Start error: %v", err)
+	}
+	if sessionID == "" {
+		t.Fatal("expected non-empty session ID")
+	}
+	if len(questions) != 1 {
+		t.Fatalf("expected 1 question, got %d", len(questions))
+	}
+
+	// Verify session has empty strategy and no predefined questions
+	session, err := store.Get(ctx, sessionID)
+	if err != nil {
+		t.Fatalf("failed to get session: %v", err)
+	}
+	if len(session.PredefinedQuestions) != 0 {
+		t.Errorf("expected no predefined questions for generate strategy, got %d", len(session.PredefinedQuestions))
+	}
+}
+
+func TestEngineSubmitReconstructsGoalWithPredefined(t *testing.T) {
+	store, _ := setupTestStore(t)
+	predefined := []PredefinedQuestion{
+		{Question: Question{Text: "PQ1?", Type: QuestionTypeFreeform}, Mode: ModeContextual},
+	}
+	provider := &engineMockProvider{
+		responses: []*TurnResponse{
+			{
+				Questions: []Question{{Text: "Q1?", Type: QuestionTypeFreeform}},
+				Progress:  20,
+			},
+			{
+				Questions: []Question{{Text: "Q2?", Type: QuestionTypeFreeform}},
+				Progress:  50,
+			},
+		},
+	}
+	engine := NewEngine(provider, store)
+	ctx := context.Background()
+
+	goal := &Goal{
+		Description:        "Reconstruct test",
+		ResultSchema:       struct{ X string }{},
+		PredefinedQuestions: predefined,
+		Strategy:           StrategyHybrid,
+	}
+
+	sessionID, _, err := engine.Start(ctx, goal)
+	if err != nil {
+		t.Fatalf("Start error: %v", err)
+	}
+
+	_, err = engine.Submit(ctx, sessionID, "answer")
+	if err != nil {
+		t.Fatalf("Submit error: %v", err)
+	}
+
+	// Check that the Submit call (2nd request) included PredefinedQuestions and Strategy
+	provider.mu.Lock()
+	submitReq := provider.requests[1]
+	provider.mu.Unlock()
+
+	if submitReq.Goal == nil {
+		t.Fatal("expected non-nil Goal in submit request")
+	}
+	if len(submitReq.Goal.PredefinedQuestions) != 1 {
+		t.Fatalf("expected 1 predefined question in submit Goal, got %d", len(submitReq.Goal.PredefinedQuestions))
+	}
+	if submitReq.Goal.Strategy != StrategyHybrid {
+		t.Errorf("expected strategy 'hybrid' in submit Goal, got %q", submitReq.Goal.Strategy)
+	}
+}
+
+func TestEngineSubmitUpdatesCoveredQuestions(t *testing.T) {
+	store, _ := setupTestStore(t)
+	provider := &engineMockProvider{
+		responses: []*TurnResponse{
+			{
+				Questions: []Question{{Text: "Q1?", Type: QuestionTypeFreeform}},
+				Progress:  20,
+			},
+			{
+				Questions:        []Question{{Text: "Q2?", Type: QuestionTypeFreeform}},
+				Progress:         50,
+				CoveredQuestions: []int{0},
+			},
+		},
+	}
+	engine := NewEngine(provider, store)
+	ctx := context.Background()
+
+	predefined := []PredefinedQuestion{
+		{Question: Question{Text: "PQ0?", Type: QuestionTypeFreeform}, Mode: ModeContextual},
+		{Question: Question{Text: "PQ1?", Type: QuestionTypeFreeform}, Mode: ModeGuidance},
+	}
+	goal := &Goal{
+		Description:        "Covered test",
+		ResultSchema:       struct{ X string }{},
+		PredefinedQuestions: predefined,
+		Strategy:           StrategyHybrid,
+	}
+
+	sessionID, _, err := engine.Start(ctx, goal)
+	if err != nil {
+		t.Fatalf("Start error: %v", err)
+	}
+
+	_, err = engine.Submit(ctx, sessionID, "answer")
+	if err != nil {
+		t.Fatalf("Submit error: %v", err)
+	}
+
+	session, err := store.Get(ctx, sessionID)
+	if err != nil {
+		t.Fatalf("failed to get session: %v", err)
+	}
+
+	if len(session.CoveredQuestions) != 1 {
+		t.Fatalf("expected 1 covered question, got %d", len(session.CoveredQuestions))
+	}
+	if session.CoveredQuestions[0] != 0 {
+		t.Errorf("expected covered question index 0, got %d", session.CoveredQuestions[0])
+	}
+}
+
+func TestEngineSubmitPredefinedForceFinalizesWhenAllCovered(t *testing.T) {
+	store, _ := setupTestStore(t)
+	provider := &engineMockProvider{
+		responses: []*TurnResponse{
+			// Start
+			{
+				Questions: []Question{{Text: "Q1?", Type: QuestionTypeFreeform}},
+				Progress:  50,
+			},
+			// Submit -- all predefined covered
+			{
+				Questions:        []Question{{Text: "Q2?", Type: QuestionTypeFreeform}},
+				Progress:         80,
+				CoveredQuestions: []int{0, 1},
+			},
+			// Force-finalize LLM call
+			{
+				Questions: nil,
+				Progress:  100,
+				Result: &TurnResult{
+					Data:    json.RawMessage(`{"x":"done"}`),
+					Summary: "force-finalized",
+				},
+			},
+		},
+	}
+	engine := NewEngine(provider, store)
+	ctx := context.Background()
+
+	predefined := []PredefinedQuestion{
+		{Question: Question{Text: "PQ0?", Type: QuestionTypeFreeform}, Mode: ModePrioritized},
+		{Question: Question{Text: "PQ1?", Type: QuestionTypeFreeform}, Mode: ModeContextual},
+	}
+	goal := &Goal{
+		Description:        "Force finalize test",
+		ResultSchema:       struct{ X string }{},
+		PredefinedQuestions: predefined,
+		Strategy:           StrategyPredefined,
+	}
+
+	sessionID, _, err := engine.Start(ctx, goal)
+	if err != nil {
+		t.Fatalf("Start error: %v", err)
+	}
+
+	resp, err := engine.Submit(ctx, sessionID, "answer")
+	if err != nil {
+		t.Fatalf("Submit error: %v", err)
+	}
+
+	if !resp.Done {
+		t.Error("expected Done=true from force-finalize")
+	}
+	if resp.Result == nil {
+		t.Fatal("expected non-nil Result from force-finalize")
+	}
+	if resp.Result.Summary != "force-finalized" {
+		t.Errorf("expected summary 'force-finalized', got %q", resp.Result.Summary)
+	}
+
+	// Verify 3 provider calls: Start, Submit, force-finalize
+	provider.mu.Lock()
+	callCount := len(provider.requests)
+	provider.mu.Unlock()
+	if callCount != 3 {
+		t.Errorf("expected 3 provider calls, got %d", callCount)
+	}
+
+	// The force-finalize request should have FINALIZATION in SystemPrompt
+	provider.mu.Lock()
+	forceReq := provider.requests[2]
+	provider.mu.Unlock()
+	if !contains(forceReq.SystemPrompt, "FINALIZATION") {
+		t.Error("expected force-finalize SystemPrompt to contain 'FINALIZATION'")
+	}
+}
+
+func TestEngineSubmitPredefinedForceFinalizesWhenNoQuestions(t *testing.T) {
+	store, _ := setupTestStore(t)
+	provider := &engineMockProvider{
+		responses: []*TurnResponse{
+			// Start
+			{
+				Questions: []Question{{Text: "Q1?", Type: QuestionTypeFreeform}},
+				Progress:  50,
+			},
+			// Submit -- LLM returns no questions (exhaustion fallback)
+			{
+				Questions:        nil,
+				Progress:         70,
+				CoveredQuestions: []int{0},
+			},
+			// Force-finalize
+			{
+				Questions: nil,
+				Progress:  100,
+				Result: &TurnResult{
+					Data:    json.RawMessage(`{"x":"fallback"}`),
+					Summary: "fallback-finalized",
+				},
+			},
+		},
+	}
+	engine := NewEngine(provider, store)
+	ctx := context.Background()
+
+	predefined := []PredefinedQuestion{
+		{Question: Question{Text: "PQ0?", Type: QuestionTypeFreeform}, Mode: ModePrioritized},
+		{Question: Question{Text: "PQ1?", Type: QuestionTypeFreeform}, Mode: ModeContextual},
+	}
+	goal := &Goal{
+		Description:        "No questions test",
+		ResultSchema:       struct{ X string }{},
+		PredefinedQuestions: predefined,
+		Strategy:           StrategyPredefined,
+	}
+
+	sessionID, _, err := engine.Start(ctx, goal)
+	if err != nil {
+		t.Fatalf("Start error: %v", err)
+	}
+
+	resp, err := engine.Submit(ctx, sessionID, "answer")
+	if err != nil {
+		t.Fatalf("Submit error: %v", err)
+	}
+
+	if !resp.Done {
+		t.Error("expected Done=true from no-questions force-finalize")
+	}
+	if resp.Result == nil {
+		t.Fatal("expected non-nil Result")
+	}
+	if resp.Result.Summary != "fallback-finalized" {
+		t.Errorf("expected summary 'fallback-finalized', got %q", resp.Result.Summary)
+	}
+}
+
+func TestEngineSubmitHybridDoesNotForceFinalize(t *testing.T) {
+	store, _ := setupTestStore(t)
+	provider := &engineMockProvider{
+		responses: []*TurnResponse{
+			// Start
+			{
+				Questions: []Question{{Text: "Q1?", Type: QuestionTypeFreeform}},
+				Progress:  30,
+			},
+			// Submit -- all predefined covered, but hybrid mode should NOT force-finalize
+			{
+				Questions:        []Question{{Text: "Generated Q?", Type: QuestionTypeFreeform}},
+				Progress:         60,
+				CoveredQuestions: []int{0},
+			},
+		},
+	}
+	engine := NewEngine(provider, store)
+	ctx := context.Background()
+
+	predefined := []PredefinedQuestion{
+		{Question: Question{Text: "PQ0?", Type: QuestionTypeFreeform}, Mode: ModeGuidance},
+	}
+	goal := &Goal{
+		Description:        "Hybrid no-force test",
+		ResultSchema:       struct{ X string }{},
+		PredefinedQuestions: predefined,
+		Strategy:           StrategyHybrid,
+	}
+
+	sessionID, _, err := engine.Start(ctx, goal)
+	if err != nil {
+		t.Fatalf("Start error: %v", err)
+	}
+
+	resp, err := engine.Submit(ctx, sessionID, "answer")
+	if err != nil {
+		t.Fatalf("Submit error: %v", err)
+	}
+
+	if resp.Done {
+		t.Error("expected Done=false for hybrid mode even when predefined covered")
+	}
+	if len(resp.Questions) != 1 {
+		t.Fatalf("expected 1 question, got %d", len(resp.Questions))
+	}
+	if resp.Questions[0].Text != "Generated Q?" {
+		t.Errorf("expected 'Generated Q?', got %q", resp.Questions[0].Text)
+	}
+
+	// Verify only 2 provider calls (no force-finalize)
+	provider.mu.Lock()
+	callCount := len(provider.requests)
+	provider.mu.Unlock()
+	if callCount != 2 {
+		t.Errorf("expected 2 provider calls (no force-finalize), got %d", callCount)
+	}
+}
+
 // Helper function
 func contains(s, substr string) bool {
 	return len(s) >= len(substr) && (s == substr || len(s) > 0 && containsSubstr(s, substr))
