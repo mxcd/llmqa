@@ -14,7 +14,7 @@ Requirements for initial release. Each maps to roadmap phases.
 - [x] **CORE-03**: Library returns freeform text questions to the caller
 - [x] **CORE-04**: Library returns multiple choice questions with configurable max options
 - [x] **CORE-05**: Library auto-finalizes when progress reaches 100%, returning structured result and LLM summary
-- [ ] **CORE-06**: Caller can finalize prematurely before 100% completion with partial results
+- [x] **CORE-06**: Caller can finalize prematurely before 100% completion with partial results
 
 ### LLM Integration
 
@@ -99,7 +99,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | CORE-03 | Phase 2 | Complete |
 | CORE-04 | Phase 2 | Complete |
 | CORE-05 | Phase 2 | Complete |
-| CORE-06 | Phase 3 | Pending |
+| CORE-06 | Phase 3 | Complete |
 | LLM-01 | Phase 1 | Complete |
 | LLM-02 | Phase 1 | Complete |
 | LLM-03 | Phase 1 | Complete |

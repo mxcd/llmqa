@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-01-PLAN.md
-last_updated: "2026-03-08T21:53:44.531Z"
-last_activity: 2026-03-08 -- Completed 03-01 question strategy types and prompt engineering
+stopped_at: Completed 03-02-PLAN.md
+last_updated: "2026-03-08T21:58:35Z"
+last_activity: 2026-03-08 -- Completed 03-02 engine finalize and strategy-aware orchestration
 progress:
   total_phases: 4
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 6
-  completed_plans: 5
-  percent: 83
+  completed_plans: 6
+  percent: 100
 ---
 
 # Project State
@@ -21,23 +21,23 @@ progress:
 See: .planning/PROJECT.md (updated 2026-03-08)
 
 **Core value:** Define questionnaire goals in plain text; library drives structured conversation to fulfill them safely with progress tracking and clean output.
-**Current focus:** Phase 3 in progress. Plan 01 complete, Plan 02 next.
+**Current focus:** Phase 3 complete. All 6 plans across 3 phases done. Phase 4 next.
 
 ## Current Position
 
-Phase: 3 of 4 (Question Strategy and Finalization)
-Plan: 1 of 2 in current phase -- COMPLETE
+Phase: 3 of 4 (Question Strategy and Finalization) -- COMPLETE
+Plan: 2 of 2 in current phase -- COMPLETE
 Status: Executing
-Last activity: 2026-03-08 -- Completed 03-01 question strategy types and prompt engineering
+Last activity: 2026-03-08 -- Completed 03-02 engine finalize and strategy-aware orchestration
 
-Progress: [████████░░] 83%
+Progress: [██████████] 100%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 5
+- Total plans completed: 6
 - Average duration: 4min
-- Total execution time: 0.30 hours
+- Total execution time: 0.35 hours
 
 **By Phase:**
 
@@ -45,6 +45,7 @@ Progress: [████████░░] 83%
 |-------|-------|-------|----------|
 | 1 | 2/2 | 5min | 2.5min |
 | 2 | 2/2 | 8min | 4min |
+| 3 | 2/2 | 8min | 4min |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -55,6 +56,7 @@ Progress: [████████░░] 83%
 | Phase 02 P01 | 5min | 2 tasks | 10 files |
 | Phase 02 P02 | 3min | 1 task | 5 files |
 | Phase 03 P01 | 5min | 3 tasks | 8 files |
+| Phase 03 P02 | 3min | 1 task | 2 files |
 
 ## Accumulated Context
 
@@ -80,6 +82,9 @@ Recent decisions affecting current work:
 - [03-01]: PredefinedQuestion uses struct embedding of Question for field promotion
 - [03-01]: Empty/default GenerationStrategy behaves like StrategyGenerate for backward compatibility
 - [03-01]: SystemPrompt override via GenerateRequest field, no Provider interface change
+- [03-02]: forceFinalize as private helper mutating session in-place, caller saves
+- [03-02]: CoveredQuestions exhaustion uses simple length comparison (cumulative indices)
+- [03-02]: Finalize stores Result on session for idempotent re-retrieval without LLM call
 
 ### Pending Todos
 
@@ -92,6 +97,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-08T21:53:03Z
-Stopped at: Completed 03-01-PLAN.md
-Resume file: .planning/phases/03-question-strategy-and-finalization/03-02-PLAN.md
+Last session: 2026-03-08T21:58:35Z
+Stopped at: Completed 03-02-PLAN.md
+Resume file: .planning/phases/04-demo-server-and-hardening/04-01-PLAN.md

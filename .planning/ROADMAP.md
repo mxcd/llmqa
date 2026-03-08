@@ -14,7 +14,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 - [ ] **Phase 1: Types, Interfaces, and LLM Provider** - Foundation types, provider interface, OpenRouter implementation with structured output and retry
 - [x] **Phase 2: Session Management and Core Engine** - Session persistence, the question-answer turn loop, progress tracking, prompt construction with injection prevention (completed 2026-03-08)
-- [ ] **Phase 3: Question Strategy and Finalization** - Predefined question modes, configurable generation strategy, premature finalization
+- [x] **Phase 3: Question Strategy and Finalization** - Predefined question modes, configurable generation strategy, premature finalization (completed 2026-03-08)
 - [ ] **Phase 4: Demo Server and Security Hardening** - Server-rendered HTMX demo UI, input pattern scanning, output validation hardening
 
 ## Phase Details
@@ -59,11 +59,11 @@ Plans:
   1. Caller can provide predefined questions that operate in guidance-only, contextual, or prioritized modes
   2. Caller can configure whether the LLM generates its own questions, uses only predefined ones, or a hybrid
   3. Caller can finalize a session before 100% completion and receive partial structured results
-**Plans:** 2 plans
+**Plans:** 2/2 plans complete
 
 Plans:
-- [ ] 03-01-PLAN.md — Types, prompt building, and SystemPrompt override for predefined questions and finalization
-- [ ] 03-02-PLAN.md — Engine.Finalize, strategy-aware Start/Submit, and force-finalize logic
+- [x] 03-01-PLAN.md — Types, prompt building, and SystemPrompt override for predefined questions and finalization
+- [x] 03-02-PLAN.md — Engine.Finalize, strategy-aware Start/Submit, and force-finalize logic
 
 ### Phase 4: Demo Server and Security Hardening
 **Goal**: A developer can run a demo server to configure goals, test the questionnaire flow end-to-end, and the library defends against prompt injection attacks
@@ -90,5 +90,5 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4
 |-------|----------------|--------|-----------|
 | 1. Types, Interfaces, and LLM Provider | 2/2 | Complete | 2026-03-08 |
 | 2. Session Management and Core Engine | 2/2 | Complete   | 2026-03-08 |
-| 3. Question Strategy and Finalization | 0/2 | Not started | - |
+| 3. Question Strategy and Finalization | 2/2 | Complete | 2026-03-08 |
 | 4. Demo Server and Security Hardening | 0/2 | Not started | - |
