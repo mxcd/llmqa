@@ -14,17 +14,21 @@ import (
 
 // Engine orchestrates multi-turn questionnaire sessions.
 type Engine struct {
-	provider Provider
-	store    *cache.RedisStorageBackend[string, Session]
-	ttl      time.Duration
+	provider                Provider
+	store                   *cache.RedisStorageBackend[string, Session]
+	ttl                     time.Duration
+	inputScanningEnabled    bool
+	outputValidationEnabled bool
 }
 
 // NewEngine creates a new Engine with default configuration.
 func NewEngine(provider Provider, store *cache.RedisStorageBackend[string, Session], opts ...EngineOption) *Engine {
 	e := &Engine{
-		provider: provider,
-		store:    store,
-		ttl:      24 * time.Hour,
+		provider:                provider,
+		store:                   store,
+		ttl:                     24 * time.Hour,
+		inputScanningEnabled:    true,
+		outputValidationEnabled: true,
 	}
 	for _, opt := range opts {
 		opt(e)
@@ -87,6 +91,13 @@ func (e *Engine) Submit(ctx context.Context, sessionID string, answer string) (*
 	// Map answer (multiple choice index to option text)
 	mappedAnswer := mapAnswer(answer, session.LastQuestions)
 
+	// Scan input for prompt injection
+	if e.inputScanningEnabled {
+		if err := ScanInput(mappedAnswer); err != nil {
+			return nil, err
+		}
+	}
+
 	// Append assistant message (formatted questions) and user message
 	session.Messages = append(session.Messages,
 		Message{Role: "assistant", Content: formatQuestionsAsText(session.LastQuestions)},
@@ -109,6 +120,18 @@ func (e *Engine) Submit(ctx context.Context, sessionID string, answer string) (*
 	turnResp, err := e.provider.GenerateQuestions(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("llmqa: provider error: %w", err)
+	}
+
+	// Validate output for prompt leakage
+	if e.outputValidationEnabled && !ValidateOutput(turnResp) {
+		// Retry once
+		turnResp, err = e.provider.GenerateQuestions(ctx, req)
+		if err != nil {
+			return nil, fmt.Errorf("llmqa: provider error: %w", err)
+		}
+		if !ValidateOutput(turnResp) {
+			return nil, errors.New("llmqa: output validation failed: potential prompt leakage detected")
+		}
 	}
 
 	// Track covered questions from LLM response
@@ -189,6 +212,17 @@ func (e *Engine) Finalize(ctx context.Context, sessionID string) (*SubmitRespons
 		return nil, fmt.Errorf("llmqa: provider error: %w", err)
 	}
 
+	// Validate output for prompt leakage
+	if e.outputValidationEnabled && !ValidateOutput(turnResp) {
+		turnResp, err = e.provider.GenerateQuestions(ctx, req)
+		if err != nil {
+			return nil, fmt.Errorf("llmqa: provider error: %w", err)
+		}
+		if !ValidateOutput(turnResp) {
+			return nil, errors.New("llmqa: output validation failed: potential prompt leakage detected")
+		}
+	}
+
 	session.Status = SessionStatusDone
 	session.Progress = 100
 	result := buildResult(turnResp)
@@ -225,6 +259,17 @@ func (e *Engine) forceFinalize(ctx context.Context, session *Session) (*SubmitRe
 	turnResp, err := e.provider.GenerateQuestions(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("llmqa: provider error: %w", err)
+	}
+
+	// Validate output for prompt leakage
+	if e.outputValidationEnabled && !ValidateOutput(turnResp) {
+		turnResp, err = e.provider.GenerateQuestions(ctx, req)
+		if err != nil {
+			return nil, fmt.Errorf("llmqa: provider error: %w", err)
+		}
+		if !ValidateOutput(turnResp) {
+			return nil, errors.New("llmqa: output validation failed: potential prompt leakage detected")
+		}
 	}
 
 	session.Status = SessionStatusDone

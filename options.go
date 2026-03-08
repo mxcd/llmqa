@@ -15,6 +15,20 @@ func WithTTL(d time.Duration) EngineOption {
 	}
 }
 
+// WithInputScanning enables or disables input prompt injection scanning (default: true).
+func WithInputScanning(enabled bool) EngineOption {
+	return func(e *Engine) {
+		e.inputScanningEnabled = enabled
+	}
+}
+
+// WithOutputValidation enables or disables output leakage validation (default: true).
+func WithOutputValidation(enabled bool) EngineOption {
+	return func(e *Engine) {
+		e.outputValidationEnabled = enabled
+	}
+}
+
 // ProviderOption configures an OpenRouterProvider.
 type ProviderOption func(*OpenRouterProvider)
 
