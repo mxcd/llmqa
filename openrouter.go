@@ -50,8 +50,11 @@ func NewOpenRouterProvider(apiKey string, opts ...ProviderOption) *OpenRouterPro
 // GenerateQuestions sends a structured output request to OpenRouter and returns
 // the parsed TurnResponse containing the next batch of questions.
 func (p *OpenRouterProvider) GenerateQuestions(ctx context.Context, req *GenerateRequest) (*TurnResponse, error) {
-	// Build system prompt from library-controlled content only.
-	systemPrompt := buildSystemPrompt(req.Goal, req.ResultSchemaJSON)
+	// Use explicit system prompt if provided, otherwise build from goal.
+	systemPrompt := req.SystemPrompt
+	if systemPrompt == "" {
+		systemPrompt = buildSystemPrompt(req.Goal, req.ResultSchemaJSON)
+	}
 
 	// Assemble messages: system first, then conversation history.
 	messages := []openrouter.ChatCompletionMessage{
