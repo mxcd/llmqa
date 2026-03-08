@@ -98,3 +98,130 @@ func TestResultStruct(t *testing.T) {
 		t.Errorf("unexpected name: %q", p.Name)
 	}
 }
+
+func TestTurnResponseProgressAndResult(t *testing.T) {
+	original := TurnResponse{
+		Questions: []Question{
+			{Text: "How are you?", Type: QuestionTypeFreeform},
+		},
+		Progress: 42,
+		Result: &TurnResult{
+			Data:    json.RawMessage(`{"name":"Alice"}`),
+			Summary: "Collected profile data",
+		},
+	}
+
+	data, err := json.Marshal(original)
+	if err != nil {
+		t.Fatalf("marshal failed: %v", err)
+	}
+
+	var decoded TurnResponse
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+
+	if decoded.Progress != 42 {
+		t.Errorf("expected progress 42, got %d", decoded.Progress)
+	}
+	if decoded.Result == nil {
+		t.Fatal("expected result to be non-nil")
+	}
+	if decoded.Result.Summary != "Collected profile data" {
+		t.Errorf("unexpected summary: %q", decoded.Result.Summary)
+	}
+	if string(decoded.Result.Data) != `{"name":"Alice"}` {
+		t.Errorf("unexpected data: %s", decoded.Result.Data)
+	}
+}
+
+func TestTurnResponseWithoutResult(t *testing.T) {
+	original := TurnResponse{
+		Questions: []Question{
+			{Text: "What is your name?", Type: QuestionTypeFreeform},
+		},
+		Progress: 10,
+	}
+
+	data, err := json.Marshal(original)
+	if err != nil {
+		t.Fatalf("marshal failed: %v", err)
+	}
+
+	var decoded TurnResponse
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+
+	if decoded.Progress != 10 {
+		t.Errorf("expected progress 10, got %d", decoded.Progress)
+	}
+	if decoded.Result != nil {
+		t.Error("expected result to be nil")
+	}
+}
+
+func TestMessageJSONRoundTrip(t *testing.T) {
+	original := Message{
+		Role:    "user",
+		Content: "Hello, world!",
+	}
+
+	data, err := json.Marshal(original)
+	if err != nil {
+		t.Fatalf("marshal failed: %v", err)
+	}
+
+	var decoded Message
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+
+	if decoded.Role != "user" {
+		t.Errorf("expected role 'user', got %q", decoded.Role)
+	}
+	if decoded.Content != "Hello, world!" {
+		t.Errorf("expected content 'Hello, world!', got %q", decoded.Content)
+	}
+}
+
+func TestSubmitResponseStruct(t *testing.T) {
+	resp := SubmitResponse{
+		Questions: []Question{
+			{Text: "Next question?", Type: QuestionTypeFreeform},
+		},
+		Progress: 50,
+		Done:     false,
+		Result:   nil,
+	}
+
+	if resp.Progress != 50 {
+		t.Errorf("expected progress 50, got %d", resp.Progress)
+	}
+	if resp.Done {
+		t.Error("expected Done to be false")
+	}
+	if resp.Result != nil {
+		t.Error("expected Result to be nil")
+	}
+	if len(resp.Questions) != 1 {
+		t.Errorf("expected 1 question, got %d", len(resp.Questions))
+	}
+}
+
+func TestGenerateRequestTypedMessages(t *testing.T) {
+	// Compile-time check: Messages field accepts []Message
+	msgs := []Message{
+		{Role: "user", Content: "Hello"},
+		{Role: "assistant", Content: "Hi there"},
+	}
+	req := GenerateRequest{
+		Messages: msgs,
+	}
+	if len(req.Messages) != 2 {
+		t.Errorf("expected 2 messages, got %d", len(req.Messages))
+	}
+	if req.Messages[0].Role != "user" {
+		t.Errorf("expected role 'user', got %q", req.Messages[0].Role)
+	}
+}

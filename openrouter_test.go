@@ -182,6 +182,89 @@ func TestOpenRouterProvider_ParsesResponse(t *testing.T) {
 	}
 }
 
+func TestOpenRouterProvider_ConvertsTypedMessages(t *testing.T) {
+	var capturedBody []byte
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		capturedBody = body
+
+		resp := openrouter.ChatCompletionResponse{
+			Choices: []openrouter.ChatCompletionChoice{
+				{
+					Message: openrouter.ChatCompletionMessage{
+						Content: openrouter.Content{Text: `{"questions":[{"text":"test","type":"freeform"}],"progress":10}`},
+					},
+				},
+			},
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(resp)
+	}))
+	defer server.Close()
+
+	p := NewOpenRouterProvider("test-key",
+		withBaseURL(server.URL),
+		withHTTPClient(server.Client()),
+	)
+
+	goal := &Goal{Description: "test"}
+	schema := json.RawMessage(`{}`)
+	req := &GenerateRequest{
+		Goal:             goal,
+		Messages: []Message{
+			{Role: "user", Content: "My name is Alice"},
+			{Role: "assistant", Content: "Great, what is your age?"},
+		},
+		ResultSchemaJSON: schema,
+	}
+
+	_, err := p.GenerateQuestions(context.Background(), req)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	var reqBody map[string]any
+	if err := json.Unmarshal(capturedBody, &reqBody); err != nil {
+		t.Fatalf("failed to parse request body: %v", err)
+	}
+
+	messages, ok := reqBody["messages"].([]any)
+	if !ok {
+		t.Fatal("expected messages array")
+	}
+
+	// System message + 2 conversation messages = 3
+	if len(messages) != 3 {
+		t.Fatalf("expected 3 messages (system + 2 conversation), got %d", len(messages))
+	}
+
+	// Check user message
+	userMsg, ok := messages[1].(map[string]any)
+	if !ok {
+		t.Fatal("expected message to be an object")
+	}
+	if userMsg["role"] != "user" {
+		t.Errorf("expected role 'user', got %v", userMsg["role"])
+	}
+	content, ok := userMsg["content"].(string)
+	if !ok {
+		t.Fatal("expected content to be a string")
+	}
+	if content != "My name is Alice" {
+		t.Errorf("expected content 'My name is Alice', got %q", content)
+	}
+
+	// Check assistant message
+	assistantMsg, ok := messages[2].(map[string]any)
+	if !ok {
+		t.Fatal("expected message to be an object")
+	}
+	if assistantMsg["role"] != "assistant" {
+		t.Errorf("expected role 'assistant', got %v", assistantMsg["role"])
+	}
+}
+
 func TestOpenRouterProvider_SetsRequireParameters(t *testing.T) {
 	var capturedBody []byte
 

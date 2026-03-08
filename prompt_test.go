@@ -43,6 +43,23 @@ func TestBuildSystemPrompt_ContainsInstructionGuards(t *testing.T) {
 	}
 }
 
+func TestBuildSystemPrompt_ContainsProgressInstructions(t *testing.T) {
+	goal := &Goal{Description: "test goal"}
+	schema := json.RawMessage(`{}`)
+
+	prompt := buildSystemPrompt(goal, schema)
+
+	if !strings.Contains(prompt, "progress") {
+		t.Error("system prompt should contain progress tracking instructions")
+	}
+	if !strings.Contains(prompt, "0-100") {
+		t.Error("system prompt should mention 0-100% progress range")
+	}
+	if !strings.Contains(prompt, "result") {
+		t.Error("system prompt should mention populating the result field")
+	}
+}
+
 func TestBuildSystemPrompt_NoUserContent(t *testing.T) {
 	// Verify the function signature itself prevents user content injection:
 	// buildSystemPrompt only takes *Goal and json.RawMessage -- no user input parameter.
