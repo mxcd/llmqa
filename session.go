@@ -24,7 +24,10 @@ type Session struct {
 	Messages         []Message       `msgpack:"messages"`
 	Progress         int             `msgpack:"progress"`
 	Status           SessionStatus   `msgpack:"status"`
-	LastQuestions     []Question      `msgpack:"last_questions"`
-	Result           *Result         `msgpack:"result,omitempty"`
-	CreatedAt        time.Time       `msgpack:"created_at"`
+	LastQuestions       []Question           `msgpack:"last_questions"`
+	Result              *Result              `msgpack:"result,omitempty"`
+	CreatedAt           time.Time            `msgpack:"created_at"`
+	PredefinedQuestions []PredefinedQuestion  `msgpack:"predefined_questions,omitempty"`
+	Strategy            GenerationStrategy   `msgpack:"strategy,omitempty"`
+	CoveredQuestions    []int                `msgpack:"covered_questions,omitempty"`
 }

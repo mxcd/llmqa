@@ -59,10 +59,11 @@ Plans:
   1. Caller can provide predefined questions that operate in guidance-only, contextual, or prioritized modes
   2. Caller can configure whether the LLM generates its own questions, uses only predefined ones, or a hybrid
   3. Caller can finalize a session before 100% completion and receive partial structured results
-**Plans**: TBD
+**Plans:** 2 plans
 
 Plans:
-- [ ] 03-01: TBD
+- [ ] 03-01-PLAN.md — Types, prompt building, and SystemPrompt override for predefined questions and finalization
+- [ ] 03-02-PLAN.md — Engine.Finalize, strategy-aware Start/Submit, and force-finalize logic
 
 ### Phase 4: Demo Server and Security Hardening
 **Goal**: A developer can run a demo server to configure goals, test the questionnaire flow end-to-end, and the library defends against prompt injection attacks
@@ -89,5 +90,5 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4
 |-------|----------------|--------|-----------|
 | 1. Types, Interfaces, and LLM Provider | 2/2 | Complete | 2026-03-08 |
 | 2. Session Management and Core Engine | 2/2 | Complete   | 2026-03-08 |
-| 3. Question Strategy and Finalization | 0/1 | Not started | - |
+| 3. Question Strategy and Finalization | 0/2 | Not started | - |
 | 4. Demo Server and Security Hardening | 0/2 | Not started | - |

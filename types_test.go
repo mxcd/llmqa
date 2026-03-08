@@ -225,3 +225,135 @@ func TestGenerateRequestTypedMessages(t *testing.T) {
 		t.Errorf("expected role 'user', got %q", req.Messages[0].Role)
 	}
 }
+
+// --- New tests for Phase 03-01 ---
+
+func TestQuestionModeConstants(t *testing.T) {
+	if ModeGuidance != "guidance" {
+		t.Errorf("expected ModeGuidance='guidance', got %q", ModeGuidance)
+	}
+	if ModeContextual != "contextual" {
+		t.Errorf("expected ModeContextual='contextual', got %q", ModeContextual)
+	}
+	if ModePrioritized != "prioritized" {
+		t.Errorf("expected ModePrioritized='prioritized', got %q", ModePrioritized)
+	}
+}
+
+func TestGenerationStrategyConstants(t *testing.T) {
+	if StrategyGenerate != "generate" {
+		t.Errorf("expected StrategyGenerate='generate', got %q", StrategyGenerate)
+	}
+	if StrategyPredefined != "predefined" {
+		t.Errorf("expected StrategyPredefined='predefined', got %q", StrategyPredefined)
+	}
+	if StrategyHybrid != "hybrid" {
+		t.Errorf("expected StrategyHybrid='hybrid', got %q", StrategyHybrid)
+	}
+}
+
+func TestPredefinedQuestionStruct(t *testing.T) {
+	pq := PredefinedQuestion{
+		Question: Question{
+			Text: "What is your diet?",
+			Type: QuestionTypeFreeform,
+		},
+		Mode: ModeGuidance,
+	}
+
+	if pq.Text != "What is your diet?" {
+		t.Errorf("expected embedded Text, got %q", pq.Text)
+	}
+	if pq.Mode != ModeGuidance {
+		t.Errorf("expected ModeGuidance, got %q", pq.Mode)
+	}
+
+	// JSON round-trip to verify tags
+	data, err := json.Marshal(pq)
+	if err != nil {
+		t.Fatalf("marshal failed: %v", err)
+	}
+	var decoded PredefinedQuestion
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+	if decoded.Mode != ModeGuidance {
+		t.Errorf("expected mode to survive round-trip, got %q", decoded.Mode)
+	}
+	if decoded.Text != "What is your diet?" {
+		t.Errorf("expected text to survive round-trip, got %q", decoded.Text)
+	}
+}
+
+func TestGoalPredefinedQuestionsAndStrategy(t *testing.T) {
+	g := Goal{
+		Description:  "Test goal",
+		ResultSchema: struct{}{},
+		PredefinedQuestions: []PredefinedQuestion{
+			{
+				Question: Question{Text: "Q1", Type: QuestionTypeFreeform},
+				Mode:     ModePrioritized,
+			},
+			{
+				Question: Question{Text: "Q2", Type: QuestionTypeMultipleChoice, Options: []string{"a", "b"}},
+				Mode:     ModeContextual,
+			},
+		},
+		Strategy: StrategyHybrid,
+	}
+
+	if len(g.PredefinedQuestions) != 2 {
+		t.Errorf("expected 2 predefined questions, got %d", len(g.PredefinedQuestions))
+	}
+	if g.Strategy != StrategyHybrid {
+		t.Errorf("expected StrategyHybrid, got %q", g.Strategy)
+	}
+}
+
+func TestTurnResponseCoveredQuestions(t *testing.T) {
+	tr := TurnResponse{
+		Questions: []Question{
+			{Text: "test", Type: QuestionTypeFreeform},
+		},
+		Progress:         50,
+		CoveredQuestions: []int{0, 2},
+	}
+
+	data, err := json.Marshal(tr)
+	if err != nil {
+		t.Fatalf("marshal failed: %v", err)
+	}
+
+	var decoded TurnResponse
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+
+	if len(decoded.CoveredQuestions) != 2 {
+		t.Fatalf("expected 2 covered questions, got %d", len(decoded.CoveredQuestions))
+	}
+	if decoded.CoveredQuestions[0] != 0 || decoded.CoveredQuestions[1] != 2 {
+		t.Errorf("unexpected covered questions: %v", decoded.CoveredQuestions)
+	}
+
+	// Without covered questions -- omitempty
+	tr2 := TurnResponse{
+		Questions: []Question{{Text: "q", Type: QuestionTypeFreeform}},
+		Progress:  10,
+	}
+	data2, _ := json.Marshal(tr2)
+	var decoded2 map[string]any
+	json.Unmarshal(data2, &decoded2)
+	if _, exists := decoded2["covered_questions"]; exists {
+		t.Error("covered_questions should be omitted when empty")
+	}
+}
+
+func TestGenerateRequestSystemPromptField(t *testing.T) {
+	req := GenerateRequest{
+		SystemPrompt: "custom prompt",
+	}
+	if req.SystemPrompt != "custom prompt" {
+		t.Errorf("expected SystemPrompt to be set, got %q", req.SystemPrompt)
+	}
+}

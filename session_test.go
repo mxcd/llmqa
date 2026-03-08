@@ -273,3 +273,90 @@ func TestSessionNilResultAndEmptyMessages(t *testing.T) {
 		t.Errorf("expected LastQuestions to be nil, got %v", retrieved.LastQuestions)
 	}
 }
+
+// --- New tests for Phase 03-01 ---
+
+func TestSessionPredefinedFieldsSerialization(t *testing.T) {
+	store, _ := setupTestStore(t)
+	ctx := context.Background()
+
+	original := Session{
+		ID:              "predefined-session",
+		GoalDescription: "Test with predefined questions",
+		Status:          SessionStatusActive,
+		Strategy:        StrategyHybrid,
+		PredefinedQuestions: []PredefinedQuestion{
+			{
+				Question: Question{Text: "What is your diet?", Type: QuestionTypeFreeform},
+				Mode:     ModeGuidance,
+			},
+			{
+				Question: Question{Text: "Pick cuisine", Type: QuestionTypeMultipleChoice, Options: []string{"Italian", "Japanese"}},
+				Mode:     ModePrioritized,
+			},
+		},
+		CoveredQuestions: []int{0},
+		CreatedAt:        time.Now().UTC(),
+	}
+
+	if err := store.Set(ctx, original.ID, original); err != nil {
+		t.Fatalf("failed to store session: %v", err)
+	}
+
+	retrieved, err := store.Get(ctx, original.ID)
+	if err != nil {
+		t.Fatalf("failed to retrieve session: %v", err)
+	}
+
+	if retrieved.Strategy != StrategyHybrid {
+		t.Errorf("expected strategy %q, got %q", StrategyHybrid, retrieved.Strategy)
+	}
+	if len(retrieved.PredefinedQuestions) != 2 {
+		t.Fatalf("expected 2 predefined questions, got %d", len(retrieved.PredefinedQuestions))
+	}
+	if retrieved.PredefinedQuestions[0].Text != "What is your diet?" {
+		t.Errorf("unexpected text: %q", retrieved.PredefinedQuestions[0].Text)
+	}
+	if retrieved.PredefinedQuestions[0].Mode != ModeGuidance {
+		t.Errorf("expected ModeGuidance, got %q", retrieved.PredefinedQuestions[0].Mode)
+	}
+	if retrieved.PredefinedQuestions[1].Mode != ModePrioritized {
+		t.Errorf("expected ModePrioritized, got %q", retrieved.PredefinedQuestions[1].Mode)
+	}
+	if len(retrieved.CoveredQuestions) != 1 || retrieved.CoveredQuestions[0] != 0 {
+		t.Errorf("expected covered questions [0], got %v", retrieved.CoveredQuestions)
+	}
+}
+
+func TestSessionWithoutNewFieldsDeserializesWithDefaults(t *testing.T) {
+	store, _ := setupTestStore(t)
+	ctx := context.Background()
+
+	// Store a session without new fields (simulates old format)
+	session := Session{
+		ID:              "old-format-session",
+		GoalDescription: "Old session",
+		Status:          SessionStatusActive,
+		CreatedAt:       time.Now().UTC(),
+	}
+
+	if err := store.Set(ctx, session.ID, session); err != nil {
+		t.Fatalf("failed to store session: %v", err)
+	}
+
+	retrieved, err := store.Get(ctx, session.ID)
+	if err != nil {
+		t.Fatalf("failed to retrieve session: %v", err)
+	}
+
+	// New fields should be zero-value defaults
+	if retrieved.Strategy != "" {
+		t.Errorf("expected empty strategy, got %q", retrieved.Strategy)
+	}
+	if retrieved.PredefinedQuestions != nil {
+		t.Errorf("expected nil PredefinedQuestions, got %v", retrieved.PredefinedQuestions)
+	}
+	if retrieved.CoveredQuestions != nil {
+		t.Errorf("expected nil CoveredQuestions, got %v", retrieved.CoveredQuestions)
+	}
+}
