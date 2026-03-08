@@ -57,7 +57,7 @@ func TestOpenRouterProvider_BuildsCorrectRequest(t *testing.T) {
 			Choices: []openrouter.ChatCompletionChoice{
 				{
 					Message: openrouter.ChatCompletionMessage{
-						Content: openrouter.Content{Text: `{"questions":[{"text":"What is your name?","type":"freeform"}]}`},
+						Content: openrouter.Content{Text: `{"questions":[{"text":"What is your name?","type":"freeform"}],"progress":10}`},
 					},
 				},
 			},
@@ -140,7 +140,7 @@ func TestOpenRouterProvider_ParsesResponse(t *testing.T) {
 				{
 					Message: openrouter.ChatCompletionMessage{
 						Content: openrouter.Content{
-							Text: `{"questions":[{"text":"What is your favorite color?","type":"multiple_choice","options":["Red","Blue","Green"]},{"text":"What is your age range?","type":"multiple_choice","options":["18-25","26-35","36+"]}]}`,
+							Text: `{"questions":[{"text":"What is your favorite color?","type":"multiple_choice","options":["Red","Blue","Green"]},{"text":"What is your age range?","type":"multiple_choice","options":["18-25","26-35","36+"]}],"progress":25}`,
 						},
 					},
 				},
@@ -276,7 +276,7 @@ func TestOpenRouterProvider_SetsRequireParameters(t *testing.T) {
 			Choices: []openrouter.ChatCompletionChoice{
 				{
 					Message: openrouter.ChatCompletionMessage{
-						Content: openrouter.Content{Text: `{"questions":[{"text":"test","type":"freeform"}]}`},
+						Content: openrouter.Content{Text: `{"questions":[{"text":"test","type":"freeform"}],"progress":0}`},
 					},
 				},
 			},

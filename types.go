@@ -23,16 +23,30 @@ type Goal struct {
 	ResultSchema any
 }
 
+// Message represents a single message in a conversation history.
+type Message struct {
+	Role    string `json:"role" msgpack:"role"`
+	Content string `json:"content" msgpack:"content"`
+}
+
 // Question represents a single question in a turn.
 type Question struct {
-	Text    string       `json:"text"`
-	Type    QuestionType `json:"type"`
-	Options []string     `json:"options,omitempty"` // nil for freeform questions
+	Text    string       `json:"text" msgpack:"text"`
+	Type    QuestionType `json:"type" msgpack:"type"`
+	Options []string     `json:"options,omitempty" msgpack:"options,omitempty"` // nil for freeform questions
+}
+
+// TurnResult holds the LLM-populated result data as raw JSON for later mapping.
+type TurnResult struct {
+	Data    json.RawMessage `json:"data"`
+	Summary string          `json:"summary"`
 }
 
 // TurnResponse is what the LLM returns for each turn.
 type TurnResponse struct {
 	Questions []Question `json:"questions"`
+	Progress  int        `json:"progress"`
+	Result    *TurnResult `json:"result,omitempty"`
 }
 
 // Result holds the final output of a completed questionnaire.
@@ -43,13 +57,20 @@ type Result struct {
 	Summary string
 }
 
+// SubmitResponse is returned from Engine.Submit with the next questions, progress, and optional result.
+type SubmitResponse struct {
+	Questions []Question `json:"questions"`
+	Progress  int        `json:"progress"`
+	Done      bool       `json:"done"`
+	Result    *Result    `json:"result,omitempty"`
+}
+
 // GenerateRequest holds everything needed for a single LLM generation call.
 type GenerateRequest struct {
 	// Goal is the questionnaire goal for this request.
 	Goal *Goal
-	// Messages is the conversation history. Typed as []any for now;
-	// will be typed properly when OpenRouter types are available.
-	Messages []any
+	// Messages is the conversation history with typed role/content pairs.
+	Messages []Message
 	// ResultSchemaJSON is the pre-generated JSON schema for the result.
 	ResultSchemaJSON json.RawMessage
 }

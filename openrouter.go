@@ -63,9 +63,10 @@ func (p *OpenRouterProvider) GenerateQuestions(ctx context.Context, req *Generat
 
 	// Append conversation history from req.Messages.
 	for _, msg := range req.Messages {
-		if m, ok := msg.(openrouter.ChatCompletionMessage); ok {
-			messages = append(messages, m)
-		}
+		messages = append(messages, openrouter.ChatCompletionMessage{
+			Role:    msg.Role,
+			Content: openrouter.Content{Text: msg.Content},
+		})
 	}
 
 	// Generate JSON schema for TurnResponse (the LLM's response shape).
