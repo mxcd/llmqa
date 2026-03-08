@@ -533,9 +533,7 @@ func TestEngineSubmitNonExistentSession(t *testing.T) {
 func TestEngineConcurrentSessions(t *testing.T) {
 	store, _ := setupTestStore(t)
 
-	// Each goroutine gets its own set of responses
-	var mu sync.Mutex
-	callCount := 0
+	// Use two separate providers but same store to test concurrent sessions
 	responses1 := []*TurnResponse{
 		{Questions: []Question{{Text: "Q-A?", Type: QuestionTypeFreeform}}, Progress: 30},
 		{Questions: []Question{{Text: "Q-A2?", Type: QuestionTypeFreeform}}, Progress: 60},
@@ -545,26 +543,6 @@ func TestEngineConcurrentSessions(t *testing.T) {
 		{Questions: []Question{{Text: "Q-B2?", Type: QuestionTypeFreeform}}, Progress: 80},
 	}
 
-	provider := &engineMockProvider{
-		responses: append(responses1, responses2...),
-	}
-	// Override with interleaving provider
-	_ = provider // will create a custom one
-	type indexedProvider struct {
-		mu        sync.Mutex
-		calls     int
-		responses [][]*TurnResponse
-		indices   []int
-	}
-	iProvider := &indexedProvider{
-		responses: [][]*TurnResponse{responses1, responses2},
-		indices:   []int{0, 0},
-	}
-	_ = iProvider
-	_ = mu
-	_ = callCount
-
-	// Simpler approach: just use two separate providers but same store
 	provider1 := &engineMockProvider{responses: responses1}
 	provider2 := &engineMockProvider{responses: responses2}
 
