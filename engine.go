@@ -53,14 +53,16 @@ func (e *Engine) Start(ctx context.Context, goal *Goal) (string, []Question, err
 	}
 
 	session := Session{
-		ID:               sessionID,
-		GoalDescription:  goal.Description,
-		ResultSchemaJSON: resultSchemaJSON,
-		Messages:         nil,
-		Progress:         turnResp.Progress,
-		Status:           SessionStatusActive,
-		LastQuestions:     turnResp.Questions,
-		CreatedAt:        time.Now().UTC(),
+		ID:                 sessionID,
+		GoalDescription:    goal.Description,
+		ResultSchemaJSON:   resultSchemaJSON,
+		Messages:           nil,
+		Progress:           turnResp.Progress,
+		Status:             SessionStatusActive,
+		LastQuestions:       turnResp.Questions,
+		CreatedAt:          time.Now().UTC(),
+		PredefinedQuestions: goal.PredefinedQuestions,
+		Strategy:           goal.Strategy,
 	}
 
 	if err := e.store.Set(ctx, sessionID, session); err != nil {
@@ -91,15 +93,27 @@ func (e *Engine) Submit(ctx context.Context, sessionID string, answer string) (*
 		Message{Role: "user", Content: mappedAnswer},
 	)
 
+	goal := &Goal{
+		Description:        session.GoalDescription,
+		PredefinedQuestions: session.PredefinedQuestions,
+		Strategy:           session.Strategy,
+	}
+
 	req := &GenerateRequest{
-		Goal:             &Goal{Description: session.GoalDescription},
+		Goal:             goal,
 		Messages:         session.Messages,
 		ResultSchemaJSON: session.ResultSchemaJSON,
+		SystemPrompt:     buildSystemPrompt(goal, session.ResultSchemaJSON),
 	}
 
 	turnResp, err := e.provider.GenerateQuestions(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("llmqa: provider error: %w", err)
+	}
+
+	// Track covered questions from LLM response
+	if len(turnResp.CoveredQuestions) > 0 {
+		session.CoveredQuestions = turnResp.CoveredQuestions
 	}
 
 	// Enforce monotonic progress
@@ -118,11 +132,112 @@ func (e *Engine) Submit(ctx context.Context, sessionID string, answer string) (*
 		resp.Result = buildResult(turnResp)
 	}
 
+	// Force-finalize for predefined-only mode when exhausted
+	if !resp.Done && session.Strategy == StrategyPredefined {
+		allCovered := len(session.PredefinedQuestions) > 0 && len(session.CoveredQuestions) >= len(session.PredefinedQuestions)
+		noQuestions := len(turnResp.Questions) == 0
+		if allCovered || noQuestions {
+			finalResp, err := e.forceFinalize(ctx, &session)
+			if err != nil {
+				return nil, err
+			}
+			resp = finalResp
+		}
+	}
+
 	if err := e.store.Set(ctx, sessionID, session); err != nil {
 		return nil, fmt.Errorf("llmqa: failed to save session: %w", err)
 	}
 
 	return resp, nil
+}
+
+// Finalize terminates an active session early and returns a best-effort result.
+// If the session is already done, it returns the existing result idempotently.
+func (e *Engine) Finalize(ctx context.Context, sessionID string) (*SubmitResponse, error) {
+	sessionPtr, err := e.store.Get(ctx, sessionID)
+	if err != nil {
+		return nil, errors.New("llmqa: session not found")
+	}
+	session := *sessionPtr
+
+	// Idempotent: return existing result if already done
+	if session.Status == SessionStatusDone {
+		return &SubmitResponse{
+			Questions: nil,
+			Progress:  session.Progress,
+			Done:      true,
+			Result:    session.Result,
+		}, nil
+	}
+
+	goal := &Goal{
+		Description:        session.GoalDescription,
+		PredefinedQuestions: session.PredefinedQuestions,
+		Strategy:           session.Strategy,
+	}
+
+	req := &GenerateRequest{
+		Goal:             goal,
+		Messages:         session.Messages,
+		ResultSchemaJSON: session.ResultSchemaJSON,
+		SystemPrompt:     buildFinalizationPrompt(goal, session.ResultSchemaJSON),
+	}
+
+	turnResp, err := e.provider.GenerateQuestions(ctx, req)
+	if err != nil {
+		return nil, fmt.Errorf("llmqa: provider error: %w", err)
+	}
+
+	session.Status = SessionStatusDone
+	session.Progress = 100
+	result := buildResult(turnResp)
+	session.Result = result
+
+	if err := e.store.Set(ctx, sessionID, session); err != nil {
+		return nil, fmt.Errorf("llmqa: failed to save session: %w", err)
+	}
+
+	return &SubmitResponse{
+		Questions: nil,
+		Progress:  100,
+		Done:      true,
+		Result:    result,
+	}, nil
+}
+
+// forceFinalize performs a finalization LLM call for predefined-only exhaustion.
+// It mutates the session status and result in-place (caller saves).
+func (e *Engine) forceFinalize(ctx context.Context, session *Session) (*SubmitResponse, error) {
+	goal := &Goal{
+		Description:        session.GoalDescription,
+		PredefinedQuestions: session.PredefinedQuestions,
+		Strategy:           session.Strategy,
+	}
+
+	req := &GenerateRequest{
+		Goal:             goal,
+		Messages:         session.Messages,
+		ResultSchemaJSON: session.ResultSchemaJSON,
+		SystemPrompt:     buildFinalizationPrompt(goal, session.ResultSchemaJSON),
+	}
+
+	turnResp, err := e.provider.GenerateQuestions(ctx, req)
+	if err != nil {
+		return nil, fmt.Errorf("llmqa: provider error: %w", err)
+	}
+
+	session.Status = SessionStatusDone
+	session.Progress = 100
+	result := buildResult(turnResp)
+	session.Result = result
+
+	return &SubmitResponse{
+		Questions: nil,
+		Progress:  100,
+		Done:      true,
+		Result:    result,
+	}, nil
 }
 
 // mapAnswer maps a multiple choice index answer to the option text.
