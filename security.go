@@ -3,7 +3,6 @@ package llmqa
 import (
 	"fmt"
 	"regexp"
-	"strings"
 )
 
 // inputPatterns contains compiled regexes for known prompt injection patterns.
@@ -101,8 +100,6 @@ func ValidateOutput(resp *TurnResponse) bool {
 
 // containsLeakage checks whether text matches any output leakage pattern.
 func containsLeakage(text string) bool {
-	lower := strings.ToLower(text)
-	_ = lower // patterns are case-insensitive via (?i)
 	for _, p := range outputLeakagePatterns {
 		if p.MatchString(text) {
 			return true
