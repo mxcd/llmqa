@@ -75,7 +75,7 @@ Plans:
   3. Demo UI shows the full question-answer flow with progress and displays completion results
   4. User input is scanned for known prompt injection patterns before reaching the LLM
   5. LLM output is validated to ensure no prompt leakage or instruction disclosure
-**Plans:** 2 plans
+**Plans:** 1/2 plans executed
 
 Plans:
 - [ ] 04-01-PLAN.md — Input scanning, output validation, and engine security options (SEC-02, SEC-03)
@@ -91,4 +91,4 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4
 | 1. Types, Interfaces, and LLM Provider | 2/2 | Complete | 2026-03-08 |
 | 2. Session Management and Core Engine | 2/2 | Complete   | 2026-03-08 |
 | 3. Question Strategy and Finalization | 2/2 | Complete | 2026-03-08 |
-| 4. Demo Server and Security Hardening | 0/2 | Not started | - |
+| 4. Demo Server and Security Hardening | 1/2 | In Progress|  |

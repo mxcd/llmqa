@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-02-PLAN.md
-last_updated: "2026-03-08T21:58:35Z"
-last_activity: 2026-03-08 -- Completed 03-02 engine finalize and strategy-aware orchestration
+stopped_at: Completed 04-01 security hardening
+last_updated: "2026-03-08T23:17:00Z"
+last_activity: 2026-03-09 -- Completed 04-01 input scanning and output validation
 progress:
   total_phases: 4
   completed_phases: 3
-  total_plans: 6
-  completed_plans: 6
-  percent: 100
+  total_plans: 8
+  completed_plans: 7
+  percent: 88
 ---
 
 # Project State
@@ -21,23 +21,23 @@ progress:
 See: .planning/PROJECT.md (updated 2026-03-08)
 
 **Core value:** Define questionnaire goals in plain text; library drives structured conversation to fulfill them safely with progress tracking and clean output.
-**Current focus:** Phase 3 complete. All 6 plans across 3 phases done. Phase 4 next.
+**Current focus:** Phase 4 in progress. 7 of 8 plans complete. Security hardening done.
 
 ## Current Position
 
-Phase: 3 of 4 (Question Strategy and Finalization) -- COMPLETE
-Plan: 2 of 2 in current phase -- COMPLETE
+Phase: 4 of 4 (Demo Server and Security Hardening) -- IN PROGRESS
+Plan: 1 of 2 in current phase -- COMPLETE
 Status: Executing
-Last activity: 2026-03-08 -- Completed 03-02 engine finalize and strategy-aware orchestration
+Last activity: 2026-03-09 -- Completed 04-01 input scanning and output validation
 
-Progress: [██████████] 100%
+Progress: [████████░░] 88%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 6
+- Total plans completed: 7
 - Average duration: 4min
-- Total execution time: 0.35 hours
+- Total execution time: 0.42 hours
 
 **By Phase:**
 
@@ -57,6 +57,7 @@ Progress: [██████████] 100%
 | Phase 02 P02 | 3min | 1 task | 5 files |
 | Phase 03 P01 | 5min | 3 tasks | 8 files |
 | Phase 03 P02 | 3min | 1 task | 2 files |
+| Phase 04 P01 | 4min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -85,6 +86,9 @@ Recent decisions affecting current work:
 - [03-02]: forceFinalize as private helper mutating session in-place, caller saves
 - [03-02]: CoveredQuestions exhaustion uses simple length comparison (cumulative indices)
 - [03-02]: Finalize stores Result on session for idempotent re-retrieval without LLM call
+- [04-01]: Phrase-level regex patterns to minimize false positives on natural language
+- [04-01]: Output validation retries provider once before returning error
+- [04-01]: Both input scanning and output validation enabled by default, disableable via options
 
 ### Pending Todos
 
@@ -97,6 +101,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-08T21:58:35Z
-Stopped at: Completed 03-02-PLAN.md
-Resume file: .planning/phases/04-demo-server-and-hardening/04-01-PLAN.md
+Last session: 2026-03-08T23:17:00Z
+Stopped at: Completed 04-01-PLAN.md
+Resume file: .planning/phases/04-demo-server-and-security-hardening/04-01-SUMMARY.md

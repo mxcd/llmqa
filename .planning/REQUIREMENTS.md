@@ -36,8 +36,8 @@ Requirements for initial release. Each maps to roadmap phases.
 ### Security
 
 - [x] **SEC-01**: System prompt is isolated from user input (strict role separation)
-- [ ] **SEC-02**: User input is scanned for known prompt injection patterns
-- [ ] **SEC-03**: LLM output is validated for prompt leakage or instruction disclosure
+- [x] **SEC-02**: User input is scanned for known prompt injection patterns
+- [x] **SEC-03**: LLM output is validated for prompt leakage or instruction disclosure
 
 ### Question Strategy
 
@@ -109,8 +109,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SESS-03 | Phase 2 | Complete |
 | PROG-01 | Phase 2 | Complete |
 | SEC-01 | Phase 1 | Complete |
-| SEC-02 | Phase 4 | Pending |
-| SEC-03 | Phase 4 | Pending |
+| SEC-02 | Phase 4 | Complete |
+| SEC-03 | Phase 4 | Complete |
 | QSTR-01 | Phase 3 | Complete |
 | QSTR-02 | Phase 3 | Complete |
 | QSTR-03 | Phase 2 | Complete |
