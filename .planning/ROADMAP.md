@@ -13,7 +13,7 @@ llmqa delivers a Go library that drives LLM-powered questionnaires from goal def
 Decimal phases appear between their surrounding integers in numeric order.
 
 - [ ] **Phase 1: Types, Interfaces, and LLM Provider** - Foundation types, provider interface, OpenRouter implementation with structured output and retry
-- [ ] **Phase 2: Session Management and Core Engine** - Session persistence, the question-answer turn loop, progress tracking, prompt construction with injection prevention
+- [x] **Phase 2: Session Management and Core Engine** - Session persistence, the question-answer turn loop, progress tracking, prompt construction with injection prevention (completed 2026-03-08)
 - [ ] **Phase 3: Question Strategy and Finalization** - Predefined question modes, configurable generation strategy, premature finalization
 - [ ] **Phase 4: Demo Server and Security Hardening** - Server-rendered HTMX demo UI, input pattern scanning, output validation hardening
 
@@ -45,7 +45,7 @@ Plans:
   3. Multiple concurrent sessions run independently without state corruption
   4. Progress percentage advances toward 100% as the LLM collects goal-relevant answers
   5. Session auto-finalizes at 100% progress, returning structured result data and an LLM-generated summary
-**Plans:** 2 plans
+**Plans:** 2/2 plans complete
 
 Plans:
 - [ ] 02-01-PLAN.md — Type evolution, session struct, and Redis persistence via go-cache
@@ -88,6 +88,6 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Types, Interfaces, and LLM Provider | 2/2 | Complete | 2026-03-08 |
-| 2. Session Management and Core Engine | 1/2 | In progress | - |
+| 2. Session Management and Core Engine | 2/2 | Complete   | 2026-03-08 |
 | 3. Question Strategy and Finalization | 0/1 | Not started | - |
 | 4. Demo Server and Security Hardening | 0/2 | Not started | - |
