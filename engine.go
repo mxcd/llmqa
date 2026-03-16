@@ -4,31 +4,29 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
-	cache "github.com/mxcd/go-cache"
 )
+
+const maxQuestionRetries = 2
 
 // Engine orchestrates multi-turn questionnaire sessions.
 type Engine struct {
-	provider                Provider
-	store                   *cache.RedisStorageBackend[string, Session]
-	ttl                     time.Duration
-	inputScanningEnabled    bool
-	outputValidationEnabled bool
+	provider Provider
+	store    Store
+	ttl      time.Duration
 }
 
 // NewEngine creates a new Engine with default configuration.
-func NewEngine(provider Provider, store *cache.RedisStorageBackend[string, Session], opts ...EngineOption) *Engine {
+func NewEngine(provider Provider, store Store, opts ...EngineOption) *Engine {
 	e := &Engine{
-		provider:                provider,
-		store:                   store,
-		ttl:                     24 * time.Hour,
-		inputScanningEnabled:    true,
-		outputValidationEnabled: true,
+		provider: provider,
+		store:    store,
+		ttl:      24 * time.Hour,
 	}
 	for _, opt := range opts {
 		opt(e)
@@ -37,7 +35,7 @@ func NewEngine(provider Provider, store *cache.RedisStorageBackend[string, Sessi
 }
 
 // Start begins a new questionnaire session by generating the first set of questions.
-func (e *Engine) Start(ctx context.Context, goal *Goal) (string, []Question, error) {
+func (e *Engine) Start(ctx context.Context, goal *Goal) (string, *SubmitResponse, error) {
 	sessionID := uuid.NewString()
 
 	resultSchemaJSON, err := GenerateSchema(goal.ResultSchema)
@@ -51,29 +49,35 @@ func (e *Engine) Start(ctx context.Context, goal *Goal) (string, []Question, err
 		ResultSchemaJSON: resultSchemaJSON,
 	}
 
-	turnResp, err := e.provider.GenerateQuestions(ctx, req)
+	turnResp, err := e.generateWithQuestions(ctx, req)
 	if err != nil {
 		return "", nil, fmt.Errorf("llmqa: provider error: %w", err)
 	}
 
 	session := Session{
-		ID:                 sessionID,
-		GoalDescription:    goal.Description,
-		ResultSchemaJSON:   resultSchemaJSON,
-		Messages:           nil,
-		Progress:           turnResp.Progress,
-		Status:             SessionStatusActive,
-		LastQuestions:       turnResp.Questions,
-		CreatedAt:          time.Now().UTC(),
-		PredefinedQuestions: goal.PredefinedQuestions,
-		Strategy:           goal.Strategy,
+		ID:               sessionID,
+		GoalDescription:  goal.Description,
+		Language:         goal.Language,
+		ResultSchemaJSON: resultSchemaJSON,
+		Messages:         nil,
+		Progress:         turnResp.Progress,
+		Status:           SessionStatusActive,
+		LastQuestions:     turnResp.Questions,
+		LastMessage:       turnResp.Message,
+		CreatedAt:        time.Now().UTC(),
 	}
 
 	if err := e.store.Set(ctx, sessionID, session); err != nil {
 		return "", nil, fmt.Errorf("llmqa: failed to save session: %w", err)
 	}
 
-	return sessionID, turnResp.Questions, nil
+	resp := &SubmitResponse{
+		Message:   turnResp.Message,
+		Questions: turnResp.Questions,
+		Progress:  turnResp.Progress,
+	}
+
+	return sessionID, resp, nil
 }
 
 // Submit processes an answer for the given session and returns the next questions or final result.
@@ -91,59 +95,35 @@ func (e *Engine) Submit(ctx context.Context, sessionID string, answer string) (*
 	// Map answer (multiple choice index to option text)
 	mappedAnswer := mapAnswer(answer, session.LastQuestions)
 
-	// Scan input for prompt injection
-	if e.inputScanningEnabled {
-		if err := ScanInput(mappedAnswer); err != nil {
-			return nil, err
-		}
-	}
-
-	// Append assistant message (formatted questions) and user message
+	// Append assistant message (message + formatted questions) and user message
 	session.Messages = append(session.Messages,
-		Message{Role: "assistant", Content: formatQuestionsAsText(session.LastQuestions)},
+		Message{Role: "assistant", Content: formatAssistantTurn(session.LastMessage, session.LastQuestions)},
 		Message{Role: "user", Content: mappedAnswer},
 	)
 
 	goal := &Goal{
-		Description:        session.GoalDescription,
-		PredefinedQuestions: session.PredefinedQuestions,
-		Strategy:           session.Strategy,
+		Description: session.GoalDescription,
+		Language:    session.Language,
 	}
 
 	req := &GenerateRequest{
 		Goal:             goal,
 		Messages:         session.Messages,
 		ResultSchemaJSON: session.ResultSchemaJSON,
-		SystemPrompt:     buildSystemPrompt(goal, session.ResultSchemaJSON),
 	}
 
-	turnResp, err := e.provider.GenerateQuestions(ctx, req)
+	turnResp, err := e.generateWithQuestions(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("llmqa: provider error: %w", err)
-	}
-
-	// Validate output for prompt leakage
-	if e.outputValidationEnabled && !ValidateOutput(turnResp) {
-		// Retry once
-		turnResp, err = e.provider.GenerateQuestions(ctx, req)
-		if err != nil {
-			return nil, fmt.Errorf("llmqa: provider error: %w", err)
-		}
-		if !ValidateOutput(turnResp) {
-			return nil, errors.New("llmqa: output validation failed: potential prompt leakage detected")
-		}
-	}
-
-	// Track covered questions from LLM response
-	if len(turnResp.CoveredQuestions) > 0 {
-		session.CoveredQuestions = turnResp.CoveredQuestions
 	}
 
 	// Enforce monotonic progress
 	session.Progress = enforceMonotonicProgress(session.Progress, turnResp.Progress)
 	session.LastQuestions = turnResp.Questions
+	session.LastMessage = turnResp.Message
 
 	resp := &SubmitResponse{
+		Message:   turnResp.Message,
 		Questions: turnResp.Questions,
 		Progress:  session.Progress,
 	}
@@ -155,134 +135,11 @@ func (e *Engine) Submit(ctx context.Context, sessionID string, answer string) (*
 		resp.Result = buildResult(turnResp)
 	}
 
-	// Force-finalize for predefined-only mode when exhausted
-	if !resp.Done && session.Strategy == StrategyPredefined {
-		allCovered := len(session.PredefinedQuestions) > 0 && len(session.CoveredQuestions) >= len(session.PredefinedQuestions)
-		noQuestions := len(turnResp.Questions) == 0
-		if allCovered || noQuestions {
-			finalResp, err := e.forceFinalize(ctx, &session)
-			if err != nil {
-				return nil, err
-			}
-			resp = finalResp
-		}
-	}
-
 	if err := e.store.Set(ctx, sessionID, session); err != nil {
 		return nil, fmt.Errorf("llmqa: failed to save session: %w", err)
 	}
 
 	return resp, nil
-}
-
-// Finalize terminates an active session early and returns a best-effort result.
-// If the session is already done, it returns the existing result idempotently.
-func (e *Engine) Finalize(ctx context.Context, sessionID string) (*SubmitResponse, error) {
-	sessionPtr, err := e.store.Get(ctx, sessionID)
-	if err != nil {
-		return nil, errors.New("llmqa: session not found")
-	}
-	session := *sessionPtr
-
-	// Idempotent: return existing result if already done
-	if session.Status == SessionStatusDone {
-		return &SubmitResponse{
-			Questions: nil,
-			Progress:  session.Progress,
-			Done:      true,
-			Result:    session.Result,
-		}, nil
-	}
-
-	goal := &Goal{
-		Description:        session.GoalDescription,
-		PredefinedQuestions: session.PredefinedQuestions,
-		Strategy:           session.Strategy,
-	}
-
-	req := &GenerateRequest{
-		Goal:             goal,
-		Messages:         session.Messages,
-		ResultSchemaJSON: session.ResultSchemaJSON,
-		SystemPrompt:     buildFinalizationPrompt(goal, session.ResultSchemaJSON),
-	}
-
-	turnResp, err := e.provider.GenerateQuestions(ctx, req)
-	if err != nil {
-		return nil, fmt.Errorf("llmqa: provider error: %w", err)
-	}
-
-	// Validate output for prompt leakage
-	if e.outputValidationEnabled && !ValidateOutput(turnResp) {
-		turnResp, err = e.provider.GenerateQuestions(ctx, req)
-		if err != nil {
-			return nil, fmt.Errorf("llmqa: provider error: %w", err)
-		}
-		if !ValidateOutput(turnResp) {
-			return nil, errors.New("llmqa: output validation failed: potential prompt leakage detected")
-		}
-	}
-
-	session.Status = SessionStatusDone
-	session.Progress = 100
-	result := buildResult(turnResp)
-	session.Result = result
-
-	if err := e.store.Set(ctx, sessionID, session); err != nil {
-		return nil, fmt.Errorf("llmqa: failed to save session: %w", err)
-	}
-
-	return &SubmitResponse{
-		Questions: nil,
-		Progress:  100,
-		Done:      true,
-		Result:    result,
-	}, nil
-}
-
-// forceFinalize performs a finalization LLM call for predefined-only exhaustion.
-// It mutates the session status and result in-place (caller saves).
-func (e *Engine) forceFinalize(ctx context.Context, session *Session) (*SubmitResponse, error) {
-	goal := &Goal{
-		Description:        session.GoalDescription,
-		PredefinedQuestions: session.PredefinedQuestions,
-		Strategy:           session.Strategy,
-	}
-
-	req := &GenerateRequest{
-		Goal:             goal,
-		Messages:         session.Messages,
-		ResultSchemaJSON: session.ResultSchemaJSON,
-		SystemPrompt:     buildFinalizationPrompt(goal, session.ResultSchemaJSON),
-	}
-
-	turnResp, err := e.provider.GenerateQuestions(ctx, req)
-	if err != nil {
-		return nil, fmt.Errorf("llmqa: provider error: %w", err)
-	}
-
-	// Validate output for prompt leakage
-	if e.outputValidationEnabled && !ValidateOutput(turnResp) {
-		turnResp, err = e.provider.GenerateQuestions(ctx, req)
-		if err != nil {
-			return nil, fmt.Errorf("llmqa: provider error: %w", err)
-		}
-		if !ValidateOutput(turnResp) {
-			return nil, errors.New("llmqa: output validation failed: potential prompt leakage detected")
-		}
-	}
-
-	session.Status = SessionStatusDone
-	session.Progress = 100
-	result := buildResult(turnResp)
-	session.Result = result
-
-	return &SubmitResponse{
-		Questions: nil,
-		Progress:  100,
-		Done:      true,
-		Result:    result,
-	}, nil
 }
 
 // mapAnswer maps a multiple choice index answer to the option text.
@@ -307,19 +164,32 @@ func mapAnswer(answer string, lastQuestions []Question) string {
 	return q.Options[idx]
 }
 
+// formatAssistantTurn combines the conversational message and questions into a single
+// text block for conversation history.
+func formatAssistantTurn(message string, questions []Question) string {
+	questionsText := formatQuestionsAsText(questions)
+	if message == "" {
+		return questionsText
+	}
+	if questionsText == "" {
+		return message
+	}
+	return message + "\n\n" + questionsText
+}
+
 // formatQuestionsAsText formats questions as readable text for conversation history.
 func formatQuestionsAsText(questions []Question) string {
 	var parts []string
-	for i, q := range questions {
-		prefix := fmt.Sprintf("Q%d: %s", i+1, q.Text)
+	for _, q := range questions {
+		text := q.Text
 		if q.Type == QuestionTypeMultipleChoice && len(q.Options) > 0 {
 			var opts []string
 			for j, opt := range q.Options {
 				opts = append(opts, fmt.Sprintf("  %d) %s", j, opt))
 			}
-			prefix += "\n" + strings.Join(opts, "\n")
+			text += "\n" + strings.Join(opts, "\n")
 		}
-		parts = append(parts, prefix)
+		parts = append(parts, text)
 	}
 	return strings.Join(parts, "\n")
 }
@@ -330,6 +200,31 @@ func enforceMonotonicProgress(current, reported int) int {
 		return reported
 	}
 	return current
+}
+
+// generateWithQuestions calls the provider and retries if the LLM returns no
+// questions while progress is below 100. After exhausting retries it injects a
+// fallback freeform question so the conversation never gets stuck.
+func (e *Engine) generateWithQuestions(ctx context.Context, req *GenerateRequest) (*TurnResponse, error) {
+	var lastResp *TurnResponse
+	for attempt := 0; attempt <= maxQuestionRetries; attempt++ {
+		resp, err := e.provider.GenerateQuestions(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		if resp.Progress >= 100 || len(resp.Questions) > 0 {
+			return resp, nil
+		}
+		lastResp = resp
+		log.Printf("llmqa: provider returned no questions at %d%% progress, retrying (%d/%d)", resp.Progress, attempt+1, maxQuestionRetries)
+	}
+
+	// Fallback: inject a generic continuation question so the UI is never stuck.
+	lastResp.Questions = []Question{{
+		Text: "Could you tell me a bit more?",
+		Type: QuestionTypeFreeform,
+	}}
+	return lastResp, nil
 }
 
 // buildResult creates a Result from the turn response.

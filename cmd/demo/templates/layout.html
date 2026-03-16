@@ -9,10 +9,129 @@
 </head>
 <body>
     <div class="container">
-        <h1>llmqa Demo</h1>
+        <header class="app-header">
+            <h1>llmqa</h1>
+        </header>
         <div id="main-content">
             {{template "index" .}}
         </div>
     </div>
+    <script>
+    // HTMX request timeout: 2 minutes (matches server-side LLM timeout)
+    htmx.config.timeout = 120000;
+
+    // Clean up typing indicator and restore input on any failure
+    function handleRequestFailure(msg) {
+        var bubbles = document.querySelectorAll('.typing-bubble');
+        bubbles.forEach(function(b) { b.remove(); });
+
+        var qa = document.getElementById('question-area');
+        if (qa) qa.classList.remove('is-loading');
+
+        var chat = document.getElementById('chat-messages');
+        if (chat) {
+            var errBubble = document.createElement('div');
+            errBubble.className = 'error-message';
+            errBubble.textContent = msg;
+            chat.appendChild(errBubble);
+            chat.scrollTop = chat.scrollHeight;
+        }
+    }
+
+    // Catch-all: fires after every request (success or failure)
+    document.addEventListener('htmx:afterRequest', function(e) {
+        if (!e.detail.failed) return;
+        var xhr = e.detail.xhr;
+        if (!xhr || xhr.status === 0) {
+            handleRequestFailure('Request failed — check your connection and try again.');
+        } else {
+            handleRequestFailure('Server error (' + xhr.status + ') — please try again.');
+        }
+    });
+
+    // Network-level send failures (no XHR at all)
+    document.addEventListener('htmx:sendError', function(e) {
+        handleRequestFailure('Network error — please check your connection.');
+    });
+
+    // Show user answer immediately and typing indicator when a submit request starts
+    document.addEventListener('htmx:beforeRequest', function(e) {
+        var chat = document.getElementById('chat-messages');
+        var qa = document.getElementById('question-area');
+        if (!chat || !e.target.closest('#question-area')) return;
+
+        var form = e.target.closest('form');
+        var isMC = form && form.classList.contains('mc-form');
+
+        if (isMC) {
+            // Clone MC options into chat as read-only history
+            var historyDiv = document.createElement('div');
+            historyDiv.className = 'mc-answer-history';
+            var buttons = form.querySelectorAll('.mc-button');
+            buttons.forEach(function(btn) {
+                var clone = document.createElement('div');
+                clone.className = 'mc-button' + (btn.classList.contains('mc-selected') ? ' mc-selected' : '');
+                clone.textContent = btn.textContent;
+                historyDiv.appendChild(clone);
+            });
+            // If "Other" was selected with custom text, show that too
+            var otherBtn = form.querySelector('.mc-other-toggle.mc-selected');
+            if (otherBtn) {
+                var otherVal = form.querySelector('.mc-other-input input');
+                if (otherVal && otherVal.value.trim()) {
+                    var customDiv = document.createElement('div');
+                    customDiv.className = 'mc-button mc-selected';
+                    customDiv.textContent = otherVal.value.trim();
+                    historyDiv.appendChild(customDiv);
+                }
+            }
+            chat.appendChild(historyDiv);
+        } else {
+            // Freeform: show user's answer as a chat bubble
+            var answer = '';
+            if (form) {
+                var input = form.querySelector('.answer-input');
+                if (input) answer = input.value;
+            }
+            if (answer) {
+                var userBubble = document.createElement('div');
+                userBubble.className = 'chat-bubble user';
+                userBubble.textContent = answer;
+                chat.appendChild(userBubble);
+            }
+        }
+
+        // Hide input while loading
+        if (qa) qa.classList.add('is-loading');
+
+        // Add typing bubble
+        var bubble = document.createElement('div');
+        bubble.className = 'chat-bubble assistant typing-bubble';
+        bubble.innerHTML = '<div class="typing-indicator"><span></span><span></span><span></span></div>';
+        chat.appendChild(bubble);
+        chat.scrollTop = chat.scrollHeight;
+    });
+
+    // Remove typing indicator and restore UI after response
+    document.addEventListener('htmx:afterSwap', function(e) {
+        // Remove typing bubble
+        var bubbles = document.querySelectorAll('.typing-bubble');
+        bubbles.forEach(function(b) { b.remove(); });
+
+        var chat = document.getElementById('chat-messages');
+        if (chat) {
+            chat.scrollTop = chat.scrollHeight;
+        }
+
+        var qa = document.getElementById('question-area');
+        if (qa) qa.classList.remove('is-loading');
+
+        var input = document.querySelector('.answer-input');
+        if (input) {
+            input.value = '';
+            input.focus();
+        }
+    });
+    </script>
 </body>
 </html>

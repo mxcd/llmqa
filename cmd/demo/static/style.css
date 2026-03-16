@@ -4,46 +4,79 @@
     padding: 0;
 }
 
-body {
+html, body {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background: #f5f5f5;
-    color: #333;
-    line-height: 1.6;
+    background: #f0f2f5;
+    color: #1a1a1a;
+    line-height: 1.5;
+    height: 100%;
+    overflow: hidden;
 }
 
 .container {
-    max-width: 700px;
+    max-width: 640px;
     margin: 0 auto;
-    padding: 2rem 1rem;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
 }
 
-h1 {
+.app-header {
+    padding: 0.75rem 1rem;
+    background: #fff;
+    border-bottom: 1px solid #e5e7eb;
     text-align: center;
-    margin-bottom: 1.5rem;
-    color: #222;
+    flex-shrink: 0;
 }
 
+.app-header h1 {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: #2563eb;
+    letter-spacing: -0.02em;
+}
+
+#main-content {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+/* Goal selection form */
 .goal-form {
     background: #fff;
     padding: 1.5rem;
-    border-radius: 8px;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    border-radius: 12px;
+    margin: 1rem;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
 }
 
 .goal-form label {
     display: block;
     font-weight: 600;
-    margin-bottom: 0.5rem;
+    font-size: 0.9rem;
+    margin-bottom: 0.4rem;
+    color: #555;
 }
 
 .goal-form select,
 .goal-form textarea {
     width: 100%;
-    padding: 0.6rem;
-    border: 1px solid #ccc;
-    border-radius: 4px;
-    font-size: 1rem;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    font-size: 0.95rem;
     margin-bottom: 1rem;
+    background: #fafafa;
+    transition: border-color 0.15s;
+}
+
+.goal-form select:focus,
+.goal-form textarea:focus {
+    outline: none;
+    border-color: #2563eb;
 }
 
 .btn {
@@ -52,133 +85,294 @@ h1 {
     background: #2563eb;
     color: #fff;
     border: none;
-    border-radius: 4px;
+    border-radius: 8px;
     cursor: pointer;
-    font-size: 1rem;
+    font-size: 0.95rem;
+    font-weight: 500;
     text-decoration: none;
+    transition: background 0.15s;
 }
 
 .btn:hover {
     background: #1d4ed8;
 }
 
+/* Progress bar */
 #progress-bar {
     background: #e5e7eb;
-    border-radius: 4px;
-    overflow: hidden;
-    height: 8px;
-    margin-bottom: 1rem;
+    height: 3px;
+    flex-shrink: 0;
 }
 
 .progress-fill {
-    background: #22c55e;
+    background: #2563eb;
     height: 100%;
-    transition: width 0.3s ease;
+    transition: width 0.4s ease;
 }
 
+/* Chat area — height: 0 forces flex to control size, enabling overflow scroll */
 .chat-area {
-    max-height: 60vh;
+    flex: 1;
+    height: 0;
     overflow-y: auto;
-    padding: 1rem 0;
+    -webkit-overflow-scrolling: touch;
+    padding: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
 }
 
 .chat-bubble {
-    padding: 0.75rem 1rem;
-    border-radius: 12px;
-    margin-bottom: 0.75rem;
-    max-width: 70%;
+    padding: 0.6rem 0.9rem;
+    border-radius: 16px;
+    max-width: 80%;
     word-wrap: break-word;
+    white-space: pre-line;
+    font-size: 0.95rem;
+    line-height: 1.45;
+    flex-shrink: 0;
 }
 
 .chat-bubble.assistant {
-    background: #e5e7eb;
-    margin-right: auto;
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    align-self: flex-start;
+    border-bottom-left-radius: 4px;
 }
 
 .chat-bubble.user {
-    background: #dbeafe;
-    margin-left: auto;
+    background: #2563eb;
+    color: #fff;
+    align-self: flex-end;
+    border-bottom-right-radius: 4px;
+}
+
+/* Input area */
+#question-area {
+    padding: 0.75rem 1rem;
+    background: #fff;
+    border-top: 1px solid #e5e7eb;
+    flex-shrink: 0;
 }
 
 .answer-form {
     display: flex;
     gap: 0.5rem;
-    margin-top: 0.5rem;
+    align-items: center;
 }
 
 .answer-input {
     flex: 1;
-    padding: 0.6rem;
-    border: 1px solid #ccc;
-    border-radius: 4px;
-    font-size: 1rem;
+    padding: 0.6rem 0.9rem;
+    border: 1px solid #d1d5db;
+    border-radius: 20px;
+    font-size: 0.95rem;
+    background: #f9fafb;
+    transition: border-color 0.15s;
+}
+
+.answer-input:focus {
+    outline: none;
+    border-color: #2563eb;
+    background: #fff;
+}
+
+.send-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: none;
+    background: #2563eb;
+    color: #fff;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: background 0.15s;
+}
+
+.send-btn:hover {
+    background: #1d4ed8;
+}
+
+/* Multiple choice */
+.mc-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
 }
 
 .mc-options {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
-    margin-top: 0.5rem;
+    gap: 0.4rem;
 }
 
 .mc-button {
     width: 100%;
-    padding: 0.75rem 1rem;
-    background: #fff;
+    padding: 0.6rem 0.9rem;
+    background: #f9fafb;
     border: 1px solid #d1d5db;
-    border-radius: 6px;
+    border-radius: 10px;
     cursor: pointer;
-    font-size: 1rem;
+    font-size: 0.95rem;
     text-align: left;
-    transition: background 0.15s;
+    transition: all 0.15s;
 }
 
 .mc-button:hover {
-    background: #f0f4ff;
+    background: #eff6ff;
     border-color: #2563eb;
 }
 
+.mc-button.mc-selected {
+    background: #eff6ff;
+    border-color: #2563eb;
+    color: #1d4ed8;
+    font-weight: 500;
+}
+
+.mc-other-input {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.mc-other-input .answer-input {
+    flex: 1;
+}
+
+.mc-submit {
+    align-self: flex-end;
+    font-size: 0.85rem;
+    padding: 0.4rem 1rem;
+}
+
+.mc-submit:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+/* Read-only MC answers shown in chat history */
+.mc-answer-history {
+    align-self: flex-end;
+    max-width: 80%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    flex-shrink: 0;
+}
+
+.mc-answer-history .mc-button {
+    cursor: default;
+    pointer-events: none;
+    opacity: 0.5;
+    font-size: 0.85rem;
+    padding: 0.4rem 0.7rem;
+}
+
+.mc-answer-history .mc-button.mc-selected {
+    opacity: 1;
+    background: #dbeafe;
+    border-color: #2563eb;
+    color: #1d4ed8;
+    font-weight: 500;
+}
+
+/* Result card */
 .result-card {
     background: #fff;
-    border: 1px solid #d1d5db;
-    border-radius: 8px;
-    padding: 1.5rem;
-    margin-top: 1rem;
+    border: 1px solid #e5e7eb;
+    border-radius: 16px;
+    padding: 1.25rem;
+    align-self: flex-start;
+    max-width: 85%;
 }
 
 .result-card h2 {
-    margin-bottom: 1rem;
+    font-size: 1rem;
+    margin-bottom: 0.75rem;
+    color: #2563eb;
 }
 
 .result-card h3 {
-    margin-bottom: 0.5rem;
-    color: #555;
+    font-size: 0.85rem;
+    margin-bottom: 0.4rem;
+    color: #777;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
 }
 
 .result-summary {
-    margin-bottom: 1.5rem;
+    margin-bottom: 1rem;
+}
+
+.result-summary p {
+    font-size: 0.95rem;
 }
 
 .result-data pre {
     background: #f8fafc;
-    padding: 1rem;
-    border-radius: 4px;
+    padding: 0.75rem;
+    border-radius: 8px;
     overflow-x: auto;
-    font-size: 0.9rem;
-    margin-bottom: 1rem;
+    font-size: 0.8rem;
+    margin-bottom: 0.75rem;
+    border: 1px solid #e5e7eb;
+}
+
+.result-card .btn {
+    margin-top: 0.5rem;
+    font-size: 0.85rem;
+    padding: 0.4rem 0.9rem;
 }
 
 .complete-message {
     text-align: center;
-    padding: 1rem;
-    color: #22c55e;
+    padding: 0.75rem;
+    color: #16a34a;
     font-weight: 600;
+    font-size: 0.9rem;
 }
 
 .error-message {
     background: #fef2f2;
     color: #dc2626;
-    padding: 0.75rem 1rem;
-    border-radius: 8px;
-    margin-bottom: 0.75rem;
+    padding: 0.6rem 0.9rem;
+    border-radius: 12px;
+    font-size: 0.9rem;
+    align-self: flex-start;
+    max-width: 80%;
+}
+
+/* Typing indicator */
+.typing-indicator {
+    display: flex;
+    gap: 4px;
+    padding: 0.7rem 1rem;
+    align-items: center;
+}
+
+.typing-indicator span {
+    width: 7px;
+    height: 7px;
+    background: #9ca3af;
+    border-radius: 50%;
+    animation: typing-bounce 1.4s infinite ease-in-out both;
+}
+
+.typing-indicator span:nth-child(1) { animation-delay: 0s; }
+.typing-indicator span:nth-child(2) { animation-delay: 0.16s; }
+.typing-indicator span:nth-child(3) { animation-delay: 0.32s; }
+
+@keyframes typing-bounce {
+    0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; }
+    40% { transform: scale(1); opacity: 1; }
+}
+
+/* Hide question area while request is in flight */
+#question-area.is-loading {
+    visibility: hidden;
+    pointer-events: none;
 }

@@ -15,19 +15,18 @@ const (
 	SessionStatusDone SessionStatus = "done"
 )
 
-// Session holds the complete state of a questionnaire session for Redis persistence.
+// Session holds the complete state of a questionnaire session for persistence.
 // All fields use msgpack tags for serialization via go-cache.
 type Session struct {
 	ID               string          `msgpack:"id"`
 	GoalDescription  string          `msgpack:"goal_description"`
+	Language         string          `msgpack:"language"`
 	ResultSchemaJSON json.RawMessage `msgpack:"result_schema_json"`
 	Messages         []Message       `msgpack:"messages"`
 	Progress         int             `msgpack:"progress"`
 	Status           SessionStatus   `msgpack:"status"`
-	LastQuestions       []Question           `msgpack:"last_questions"`
-	Result              *Result              `msgpack:"result,omitempty"`
-	CreatedAt           time.Time            `msgpack:"created_at"`
-	PredefinedQuestions []PredefinedQuestion  `msgpack:"predefined_questions,omitempty"`
-	Strategy            GenerationStrategy   `msgpack:"strategy,omitempty"`
-	CoveredQuestions    []int                `msgpack:"covered_questions,omitempty"`
+	LastQuestions    []Question `msgpack:"last_questions"`
+	LastMessage      string     `msgpack:"last_message"`
+	Result           *Result    `msgpack:"result,omitempty"`
+	CreatedAt        time.Time  `msgpack:"created_at"`
 }

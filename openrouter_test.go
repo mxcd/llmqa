@@ -20,8 +20,8 @@ func TestOpenRouterProvider_ImplementsProvider(t *testing.T) {
 func TestNewOpenRouterProvider_Defaults(t *testing.T) {
 	p := NewOpenRouterProvider("test-key")
 
-	if p.model != "openai/gpt-4o" {
-		t.Errorf("expected default model 'openai/gpt-4o', got %q", p.model)
+	if p.model != "anthropic/claude-haiku-4.5" {
+		t.Errorf("expected default model 'anthropic/claude-haiku-4.5', got %q", p.model)
 	}
 	if p.maxRetries != 3 {
 		t.Errorf("expected default maxRetries 3, got %d", p.maxRetries)
@@ -318,9 +318,7 @@ func TestOpenRouterProvider_SetsRequireParameters(t *testing.T) {
 	}
 }
 
-// --- New tests for Phase 03-01 ---
-
-func TestOpenRouterProvider_EmptySystemPromptUsesDefault(t *testing.T) {
+func TestOpenRouterProvider_SystemPromptContainsGoal(t *testing.T) {
 	var capturedBody []byte
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -351,7 +349,6 @@ func TestOpenRouterProvider_EmptySystemPromptUsesDefault(t *testing.T) {
 	req := &GenerateRequest{
 		Goal:             goal,
 		ResultSchemaJSON: schema,
-		// SystemPrompt intentionally empty
 	}
 
 	_, err := p.GenerateQuestions(context.Background(), req)
@@ -376,74 +373,11 @@ func TestOpenRouterProvider_EmptySystemPromptUsesDefault(t *testing.T) {
 	if !ok {
 		t.Fatal("expected content to be string")
 	}
-	// Should contain the goal description (built by buildSystemPrompt)
 	if content == "" {
-		t.Error("expected non-empty system prompt from buildSystemPrompt")
+		t.Error("expected non-empty system prompt")
 	}
 	if !strings.Contains(content, "Test goal for default prompt") {
-		t.Error("expected system prompt to contain goal description from buildSystemPrompt")
-	}
-}
-
-func TestOpenRouterProvider_CustomSystemPromptOverride(t *testing.T) {
-	var capturedBody []byte
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		capturedBody = body
-
-		resp := openrouter.ChatCompletionResponse{
-			Choices: []openrouter.ChatCompletionChoice{
-				{
-					Message: openrouter.ChatCompletionMessage{
-						Content: openrouter.Content{Text: `{"questions":[],"progress":100,"result":{"data":{"name":"test"},"summary":"done"}}`},
-					},
-				},
-			},
-		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
-	}))
-	defer server.Close()
-
-	p := NewOpenRouterProvider("test-key",
-		withBaseURL(server.URL),
-		withHTTPClient(server.Client()),
-	)
-
-	customPrompt := "CUSTOM FINALIZATION PROMPT: populate result now"
-	goal := &Goal{Description: "Should be ignored when SystemPrompt is set"}
-	schema := json.RawMessage(`{}`)
-	req := &GenerateRequest{
-		Goal:             goal,
-		ResultSchemaJSON: schema,
-		SystemPrompt:     customPrompt,
-	}
-
-	_, err := p.GenerateQuestions(context.Background(), req)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	var reqBody map[string]any
-	if err := json.Unmarshal(capturedBody, &reqBody); err != nil {
-		t.Fatalf("failed to parse request body: %v", err)
-	}
-
-	messages, ok := reqBody["messages"].([]any)
-	if !ok || len(messages) == 0 {
-		t.Fatal("expected messages array")
-	}
-	sysMsg, ok := messages[0].(map[string]any)
-	if !ok {
-		t.Fatal("expected first message to be object")
-	}
-	content, ok := sysMsg["content"].(string)
-	if !ok {
-		t.Fatal("expected content to be string")
-	}
-	if content != customPrompt {
-		t.Errorf("expected custom system prompt %q, got %q", customPrompt, content)
+		t.Error("expected system prompt to contain goal description")
 	}
 }
 

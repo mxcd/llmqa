@@ -1,19 +1,71 @@
 {{define "question-input"}}
 {{if .CurrentQuestion}}
 {{if eq .CurrentQuestion.Type "multiple_choice"}}
-<div class="mc-options">
-    {{range $i, $opt := .CurrentQuestion.Options}}
-    <form hx-post="/submit" hx-target="#chat-messages" hx-swap="beforeend">
-        <input type="hidden" name="session_id" value="{{$.SessionID}}">
-        <button type="submit" name="answer" value="{{$i}}" class="mc-button">{{$opt}}</button>
-    </form>
-    {{end}}
-</div>
-{{else}}
-<form hx-post="/submit" hx-target="#chat-messages" hx-swap="beforeend" class="answer-form">
+<form hx-post="/submit" hx-target="#chat-messages" hx-swap="beforeend scroll:#chat-messages:bottom" class="mc-form">
     <input type="hidden" name="session_id" value="{{.SessionID}}">
-    <input type="text" name="answer" placeholder="Type your answer..." autocomplete="off" class="answer-input" required>
-    <button type="submit" class="btn">Send</button>
+    <input type="hidden" name="model" value="{{.Model}}">
+    <input type="hidden" name="answer" value="">
+    <div class="mc-options">
+        {{range $i, $opt := .CurrentQuestion.Options}}
+        {{if eq $opt "Other"}}
+        <button type="button" class="mc-button mc-other-toggle" data-opt="{{$opt}}" onclick="toggleOther(this)">{{$opt}}</button>
+        {{else}}
+        <button type="button" class="mc-button" data-opt="{{$opt}}" onclick="toggleOption(this)">{{$opt}}</button>
+        {{end}}
+        {{end}}
+    </div>
+    <div class="mc-other-input" style="display: none;">
+        <input type="text" class="answer-input" placeholder="Type your own answer..." autocomplete="off" oninput="updateMCSubmit(this.closest('form'))">
+    </div>
+    <button type="submit" class="btn mc-submit" disabled onclick="submitMC(event)">Send</button>
+</form>
+<script>
+function toggleOption(btn) {
+    btn.classList.toggle('mc-selected');
+    updateMCSubmit(btn.closest('form'));
+}
+function toggleOther(btn) {
+    btn.classList.toggle('mc-selected');
+    var form = btn.closest('form');
+    var otherInput = form.querySelector('.mc-other-input');
+    var input = otherInput.querySelector('input');
+    if (btn.classList.contains('mc-selected')) {
+        otherInput.style.display = 'flex';
+        input.focus();
+    } else {
+        otherInput.style.display = 'none';
+        input.value = '';
+    }
+    updateMCSubmit(form);
+}
+function updateMCSubmit(form) {
+    var selected = form.querySelectorAll('.mc-button.mc-selected:not(.mc-other-toggle)');
+    var otherBtn = form.querySelector('.mc-other-toggle.mc-selected');
+    var otherVal = form.querySelector('.mc-other-input input').value.trim();
+    var hasSelection = selected.length > 0 || (otherBtn && otherVal.length > 0);
+    form.querySelector('.mc-submit').disabled = !hasSelection;
+}
+function submitMC(e) {
+    var form = e.target.closest('form');
+    var selected = form.querySelectorAll('.mc-button.mc-selected:not(.mc-other-toggle)');
+    var parts = [];
+    selected.forEach(function(btn) { parts.push(btn.getAttribute('data-opt')); });
+    var otherBtn = form.querySelector('.mc-other-toggle.mc-selected');
+    if (otherBtn) {
+        var otherVal = form.querySelector('.mc-other-input input').value.trim();
+        if (otherVal) parts.push(otherVal);
+    }
+    form.querySelector('input[name="answer"]').value = parts.join(', ');
+}
+</script>
+{{else}}
+<form hx-post="/submit" hx-target="#chat-messages" hx-swap="beforeend scroll:#chat-messages:bottom" class="answer-form">
+    <input type="hidden" name="session_id" value="{{.SessionID}}">
+    <input type="hidden" name="model" value="{{.Model}}">
+    <input type="text" name="answer" placeholder="Type your answer..." autocomplete="off" class="answer-input" autofocus required>
+    <button type="submit" class="send-btn" aria-label="Send">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+    </button>
 </form>
 {{end}}
 {{end}}

@@ -13,6 +13,19 @@
         <textarea name="custom_goal" id="custom_goal" rows="4" placeholder="Enter a custom questionnaire goal..."></textarea>
     </div>
 
+    <label for="language">Language:</label>
+    <select name="language" id="language">
+        <option value="English">English</option>
+        <option value="Deutsch">Deutsch</option>
+    </select>
+
+    <label for="model">Model:</label>
+    <select name="model" id="model">
+        {{range .Models}}
+        <option value="{{.ID}}">{{.Name}}</option>
+        {{end}}
+    </select>
+
     <button type="submit" class="btn">Start Questionnaire</button>
 </form>
 {{end}}

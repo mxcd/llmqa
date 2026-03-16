@@ -1,1 +1,8 @@
 .planning/
+.env
+
+demo
+!cmd/demo
+
+tmp/
+sandbox/

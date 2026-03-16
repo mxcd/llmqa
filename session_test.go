@@ -12,52 +12,28 @@ import (
 	"github.com/alicebob/miniredis/v2"
 )
 
-func setupTestStore(t *testing.T) (*cache.RedisStorageBackend[string, Session], *miniredis.Miniredis) {
+func setupTestRedisStore(t *testing.T) *RedisStore {
 	t.Helper()
 	s := miniredis.RunT(t)
 
-	store, err := cache.NewRedisStorageBackend[string, Session](
+	backend, err := cache.NewRedisStorageBackend[string, Session](
 		&cache.RedisStorageBackendOptions[string]{
-			RedisOptions: &redis.Options{
-				Addr: s.Addr(),
-			},
-			KeyPrefix: "llmqa:session",
-			TTL:       0,
-			CacheKey:  &cache.StringCacheKey{},
+			RedisOptions: &redis.Options{Addr: s.Addr()},
+			KeyPrefix:    "llmqa:session",
+			TTL:          0,
+			CacheKey:     &cache.StringCacheKey{},
 		},
 	)
 	if err != nil {
 		t.Fatalf("failed to create test store: %v", err)
 	}
-	t.Cleanup(func() { store.Close() })
+	t.Cleanup(func() { backend.Close() })
 
-	return store, s
-}
-
-func setupTestStoreWithTTL(t *testing.T, ttl time.Duration) (*cache.RedisStorageBackend[string, Session], *miniredis.Miniredis) {
-	t.Helper()
-	s := miniredis.RunT(t)
-
-	store, err := cache.NewRedisStorageBackend[string, Session](
-		&cache.RedisStorageBackendOptions[string]{
-			RedisOptions: &redis.Options{
-				Addr: s.Addr(),
-			},
-			KeyPrefix: "llmqa:session",
-			TTL:       ttl,
-			CacheKey:  &cache.StringCacheKey{},
-		},
-	)
-	if err != nil {
-		t.Fatalf("failed to create test store: %v", err)
-	}
-	t.Cleanup(func() { store.Close() })
-
-	return store, s
+	return NewRedisStore(backend)
 }
 
 func TestSessionMsgpackRoundTrip(t *testing.T) {
-	store, _ := setupTestStore(t)
+	store := setupTestRedisStore(t)
 	ctx := context.Background()
 
 	original := Session{
@@ -134,7 +110,7 @@ func TestSessionStatusConstants(t *testing.T) {
 }
 
 func TestSessionMultipleSessionsIndependent(t *testing.T) {
-	store, _ := setupTestStore(t)
+	store := setupTestRedisStore(t)
 	ctx := context.Background()
 
 	session1 := Session{
@@ -171,7 +147,6 @@ func TestSessionMultipleSessionsIndependent(t *testing.T) {
 		t.Fatalf("failed to store session2: %v", err)
 	}
 
-	// Retrieve session 1 and verify it's not contaminated by session 2
 	r1, err := store.Get(ctx, "session-1")
 	if err != nil {
 		t.Fatalf("failed to get session1: %v", err)
@@ -186,7 +161,6 @@ func TestSessionMultipleSessionsIndependent(t *testing.T) {
 		t.Errorf("expected session1 to have 1 message, got %d", len(r1.Messages))
 	}
 
-	// Retrieve session 2 and verify it's independent
 	r2, err := store.Get(ctx, "session-2")
 	if err != nil {
 		t.Fatalf("failed to get session2: %v", err)
@@ -202,43 +176,8 @@ func TestSessionMultipleSessionsIndependent(t *testing.T) {
 	}
 }
 
-func TestSessionTTLExpiration(t *testing.T) {
-	ttl := 5 * time.Second
-	store, s := setupTestStoreWithTTL(t, ttl)
-	ctx := context.Background()
-
-	session := Session{
-		ID:              "ttl-session",
-		GoalDescription: "TTL test",
-		Status:          SessionStatusActive,
-		CreatedAt:       time.Now().UTC(),
-	}
-
-	if err := store.Set(ctx, session.ID, session); err != nil {
-		t.Fatalf("failed to store session: %v", err)
-	}
-
-	// Verify it exists
-	retrieved, err := store.Get(ctx, session.ID)
-	if err != nil {
-		t.Fatalf("expected session to exist before TTL: %v", err)
-	}
-	if retrieved.ID != "ttl-session" {
-		t.Errorf("unexpected ID: %q", retrieved.ID)
-	}
-
-	// Fast-forward past TTL
-	s.FastForward(ttl + time.Second)
-
-	// Verify it's gone
-	_, err = store.Get(ctx, session.ID)
-	if err == nil {
-		t.Error("expected session to be expired after TTL fast-forward")
-	}
-}
-
 func TestSessionNilResultAndEmptyMessages(t *testing.T) {
-	store, _ := setupTestStore(t)
+	store := setupTestRedisStore(t)
 	ctx := context.Background()
 
 	session := Session{
@@ -274,89 +213,43 @@ func TestSessionNilResultAndEmptyMessages(t *testing.T) {
 	}
 }
 
-// --- New tests for Phase 03-01 ---
-
-func TestSessionPredefinedFieldsSerialization(t *testing.T) {
-	store, _ := setupTestStore(t)
+func TestMemoryStoreBasicOperations(t *testing.T) {
+	store := NewMemoryStore()
 	ctx := context.Background()
 
-	original := Session{
-		ID:              "predefined-session",
-		GoalDescription: "Test with predefined questions",
-		Status:          SessionStatusActive,
-		Strategy:        StrategyHybrid,
-		PredefinedQuestions: []PredefinedQuestion{
-			{
-				Question: Question{Text: "What is your diet?", Type: QuestionTypeFreeform},
-				Mode:     ModeGuidance,
-			},
-			{
-				Question: Question{Text: "Pick cuisine", Type: QuestionTypeMultipleChoice, Options: []string{"Italian", "Japanese"}},
-				Mode:     ModePrioritized,
-			},
-		},
-		CoveredQuestions: []int{0},
-		CreatedAt:        time.Now().UTC(),
-	}
-
-	if err := store.Set(ctx, original.ID, original); err != nil {
-		t.Fatalf("failed to store session: %v", err)
-	}
-
-	retrieved, err := store.Get(ctx, original.ID)
-	if err != nil {
-		t.Fatalf("failed to retrieve session: %v", err)
-	}
-
-	if retrieved.Strategy != StrategyHybrid {
-		t.Errorf("expected strategy %q, got %q", StrategyHybrid, retrieved.Strategy)
-	}
-	if len(retrieved.PredefinedQuestions) != 2 {
-		t.Fatalf("expected 2 predefined questions, got %d", len(retrieved.PredefinedQuestions))
-	}
-	if retrieved.PredefinedQuestions[0].Text != "What is your diet?" {
-		t.Errorf("unexpected text: %q", retrieved.PredefinedQuestions[0].Text)
-	}
-	if retrieved.PredefinedQuestions[0].Mode != ModeGuidance {
-		t.Errorf("expected ModeGuidance, got %q", retrieved.PredefinedQuestions[0].Mode)
-	}
-	if retrieved.PredefinedQuestions[1].Mode != ModePrioritized {
-		t.Errorf("expected ModePrioritized, got %q", retrieved.PredefinedQuestions[1].Mode)
-	}
-	if len(retrieved.CoveredQuestions) != 1 || retrieved.CoveredQuestions[0] != 0 {
-		t.Errorf("expected covered questions [0], got %v", retrieved.CoveredQuestions)
-	}
-}
-
-func TestSessionWithoutNewFieldsDeserializesWithDefaults(t *testing.T) {
-	store, _ := setupTestStore(t)
-	ctx := context.Background()
-
-	// Store a session without new fields (simulates old format)
 	session := Session{
-		ID:              "old-format-session",
-		GoalDescription: "Old session",
+		ID:              "mem-test",
+		GoalDescription: "Memory store test",
 		Status:          SessionStatusActive,
 		CreatedAt:       time.Now().UTC(),
 	}
 
+	// Set and Get
 	if err := store.Set(ctx, session.ID, session); err != nil {
-		t.Fatalf("failed to store session: %v", err)
+		t.Fatalf("Set failed: %v", err)
 	}
-
 	retrieved, err := store.Get(ctx, session.ID)
 	if err != nil {
-		t.Fatalf("failed to retrieve session: %v", err)
+		t.Fatalf("Get failed: %v", err)
+	}
+	if retrieved.GoalDescription != "Memory store test" {
+		t.Errorf("unexpected goal: %q", retrieved.GoalDescription)
 	}
 
-	// New fields should be zero-value defaults
-	if retrieved.Strategy != "" {
-		t.Errorf("expected empty strategy, got %q", retrieved.Strategy)
+	// Delete
+	if err := store.Delete(ctx, session.ID); err != nil {
+		t.Fatalf("Delete failed: %v", err)
 	}
-	if retrieved.PredefinedQuestions != nil {
-		t.Errorf("expected nil PredefinedQuestions, got %v", retrieved.PredefinedQuestions)
+	_, err = store.Get(ctx, session.ID)
+	if err == nil {
+		t.Error("expected error after delete")
 	}
-	if retrieved.CoveredQuestions != nil {
-		t.Errorf("expected nil CoveredQuestions, got %v", retrieved.CoveredQuestions)
+}
+
+func TestMemoryStoreNotFound(t *testing.T) {
+	store := NewMemoryStore()
+	_, err := store.Get(context.Background(), "nonexistent")
+	if err == nil {
+		t.Error("expected error for nonexistent key")
 	}
 }

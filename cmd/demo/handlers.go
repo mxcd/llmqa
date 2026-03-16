@@ -1,23 +1,33 @@
 package main
 
 import (
+	"context"
 	"html/template"
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/mxcd/llmqa"
 )
 
+// llmTimeout is the maximum time we allow for an LLM call.
+// This is independent of the HTTP client's context so a browser
+// disconnect does not cancel an in-flight LLM request.
+const llmTimeout = 120 * time.Second
+
 // indexData holds the data passed to the index template.
 type indexData struct {
 	Presets []Preset
+	Models  []Model
 }
 
 // chatData holds the data passed to the chat and chat-turn templates.
 type chatData struct {
 	SessionID       string
-	Questions       []llmqa.Question
+	Model           string
+	Message         string
 	CurrentQuestion *llmqa.Question
 	Progress        int
 	Answer          string
@@ -25,10 +35,22 @@ type chatData struct {
 	Result          *llmqa.Result
 }
 
+// buildMessage combines multiple questions into a single conversational message.
+func buildMessage(questions []llmqa.Question) string {
+	if len(questions) == 0 {
+		return ""
+	}
+	parts := make([]string, len(questions))
+	for i, q := range questions {
+		parts[i] = q.Text
+	}
+	return strings.Join(parts, "\n")
+}
+
 // handleIndex renders the goal selection page.
-func handleIndex(tmpl *template.Template) http.HandlerFunc {
+func handleIndex(tmpl *template.Template, models []Model) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		data := indexData{Presets: Presets}
+		data := indexData{Presets: Presets, Models: models}
 		if err := tmpl.ExecuteTemplate(w, "layout.html", data); err != nil {
 			log.Printf("template error: %v", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
@@ -37,7 +59,7 @@ func handleIndex(tmpl *template.Template) http.HandlerFunc {
 }
 
 // handleStart creates a new questionnaire session and renders the chat UI.
-func handleStart(engine *llmqa.Engine, tmpl *template.Template) http.HandlerFunc {
+func handleStart(engines map[string]*llmqa.Engine, defaultModel string, tmpl *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {
 			http.Error(w, "bad request", http.StatusBadRequest)
@@ -46,6 +68,17 @@ func handleStart(engine *llmqa.Engine, tmpl *template.Template) http.HandlerFunc
 
 		presetVal := r.FormValue("preset")
 		customGoal := r.FormValue("custom_goal")
+		model := r.FormValue("model")
+		language := r.FormValue("language")
+
+		if model == "" {
+			model = defaultModel
+		}
+		engine, ok := engines[model]
+		if !ok {
+			http.Error(w, "invalid model", http.StatusBadRequest)
+			return
+		}
 
 		var goal llmqa.Goal
 		if presetVal == "custom" {
@@ -56,6 +89,7 @@ func handleStart(engine *llmqa.Engine, tmpl *template.Template) http.HandlerFunc
 			goal = llmqa.Goal{
 				Description:  customGoal,
 				ResultSchema: GenericResult{},
+				Language:     language,
 			}
 		} else {
 			idx, err := strconv.Atoi(presetVal)
@@ -66,10 +100,14 @@ func handleStart(engine *llmqa.Engine, tmpl *template.Template) http.HandlerFunc
 			goal = llmqa.Goal{
 				Description:  Presets[idx].Description,
 				ResultSchema: Presets[idx].ResultSchema,
+				Language:     language,
 			}
 		}
 
-		sessionID, questions, err := engine.Start(r.Context(), &goal)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), llmTimeout)
+		defer cancel()
+
+		sessionID, resp, err := engine.Start(ctx, &goal)
 		if err != nil {
 			log.Printf("engine.Start error: %v", err)
 			http.Error(w, "failed to start session", http.StatusInternalServerError)
@@ -77,15 +115,21 @@ func handleStart(engine *llmqa.Engine, tmpl *template.Template) http.HandlerFunc
 		}
 
 		var currentQ *llmqa.Question
-		if len(questions) > 0 {
-			currentQ = &questions[0]
+		if len(resp.Questions) > 0 {
+			currentQ = &resp.Questions[0]
+		}
+
+		message := resp.Message
+		if message == "" {
+			message = buildMessage(resp.Questions)
 		}
 
 		data := chatData{
 			SessionID:       sessionID,
-			Questions:       questions,
+			Model:           model,
+			Message:         message,
 			CurrentQuestion: currentQ,
-			Progress:        0,
+			Progress:        resp.Progress,
 		}
 
 		if err := tmpl.ExecuteTemplate(w, "chat", data); err != nil {
@@ -96,7 +140,7 @@ func handleStart(engine *llmqa.Engine, tmpl *template.Template) http.HandlerFunc
 }
 
 // handleSubmit processes an answer and renders the next chat turn fragment.
-func handleSubmit(engine *llmqa.Engine, tmpl *template.Template) http.HandlerFunc {
+func handleSubmit(engines map[string]*llmqa.Engine, defaultModel string, tmpl *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {
 			http.Error(w, "bad request", http.StatusBadRequest)
@@ -105,13 +149,26 @@ func handleSubmit(engine *llmqa.Engine, tmpl *template.Template) http.HandlerFun
 
 		sessionID := r.FormValue("session_id")
 		answer := r.FormValue("answer")
+		model := r.FormValue("model")
 
 		if sessionID == "" || answer == "" {
 			http.Error(w, "session_id and answer are required", http.StatusBadRequest)
 			return
 		}
 
-		resp, err := engine.Submit(r.Context(), sessionID, answer)
+		if model == "" {
+			model = defaultModel
+		}
+		engine, ok := engines[model]
+		if !ok {
+			http.Error(w, "invalid model", http.StatusBadRequest)
+			return
+		}
+
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), llmTimeout)
+		defer cancel()
+
+		resp, err := engine.Submit(ctx, sessionID, answer)
 		if err != nil {
 			log.Printf("engine.Submit error: %v", err)
 			data := struct{ Error string }{Error: err.Error()}
@@ -126,9 +183,15 @@ func handleSubmit(engine *llmqa.Engine, tmpl *template.Template) http.HandlerFun
 			currentQ = &resp.Questions[0]
 		}
 
+		message := resp.Message
+		if message == "" {
+			message = buildMessage(resp.Questions)
+		}
+
 		data := chatData{
 			SessionID:       sessionID,
-			Questions:       resp.Questions,
+			Model:           model,
+			Message:         message,
 			CurrentQuestion: currentQ,
 			Progress:        resp.Progress,
 			Answer:          answer,

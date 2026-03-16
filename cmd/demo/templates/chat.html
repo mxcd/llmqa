@@ -4,9 +4,7 @@
 </div>
 
 <div id="chat-messages" class="chat-area">
-    {{range .Questions}}
-    <div class="chat-bubble assistant">{{.Text}}</div>
-    {{end}}
+    <div class="chat-bubble assistant">{{.Message}}</div>
 </div>
 
 <div id="question-area">
@@ -15,13 +13,10 @@
 {{end}}
 
 {{define "chat-turn"}}
-<div class="chat-bubble user">{{.Answer}}</div>
 {{if .Done}}
 {{template "result" .}}
 {{else}}
-{{range .Questions}}
-<div class="chat-bubble assistant">{{.Text}}</div>
-{{end}}
+<div class="chat-bubble assistant">{{.Message}}</div>
 {{end}}
 
 <div id="progress-bar" hx-swap-oob="innerHTML">

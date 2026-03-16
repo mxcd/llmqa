@@ -15,24 +15,10 @@ func WithTTL(d time.Duration) EngineOption {
 	}
 }
 
-// WithInputScanning enables or disables input prompt injection scanning (default: true).
-func WithInputScanning(enabled bool) EngineOption {
-	return func(e *Engine) {
-		e.inputScanningEnabled = enabled
-	}
-}
-
-// WithOutputValidation enables or disables output leakage validation (default: true).
-func WithOutputValidation(enabled bool) EngineOption {
-	return func(e *Engine) {
-		e.outputValidationEnabled = enabled
-	}
-}
-
 // ProviderOption configures an OpenRouterProvider.
 type ProviderOption func(*OpenRouterProvider)
 
-// WithModel sets the LLM model to use (default: "openai/gpt-4o").
+// WithModel sets the LLM model to use (default: "anthropic/claude-haiku-4.5").
 func WithModel(model string) ProviderOption {
 	return func(p *OpenRouterProvider) {
 		p.model = model

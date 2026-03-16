@@ -14,36 +14,6 @@ const (
 	QuestionTypeMultipleChoice QuestionType = "multiple_choice"
 )
 
-// QuestionMode defines how the LLM should treat a predefined question.
-type QuestionMode string
-
-const (
-	// ModeGuidance is a soft suggestion -- LLM may rephrase, split, merge, or skip.
-	ModeGuidance QuestionMode = "guidance"
-	// ModeContextual means the LLM must ask about the topic but adapts wording and timing.
-	ModeContextual QuestionMode = "contextual"
-	// ModePrioritized means the LLM asks these topics first, before generating its own.
-	ModePrioritized QuestionMode = "prioritized"
-)
-
-// GenerationStrategy controls how questions are generated relative to predefined questions.
-type GenerationStrategy string
-
-const (
-	// StrategyGenerate means the LLM generates all questions (default, backward compatible).
-	StrategyGenerate GenerationStrategy = "generate"
-	// StrategyPredefined means the LLM only asks from the predefined question list.
-	StrategyPredefined GenerationStrategy = "predefined"
-	// StrategyHybrid means the LLM mixes predefined and generated questions.
-	StrategyHybrid GenerationStrategy = "hybrid"
-)
-
-// PredefinedQuestion wraps a Question with a behavioral mode for the LLM.
-type PredefinedQuestion struct {
-	Question `json:",inline" msgpack:",inline"`
-	Mode     QuestionMode `json:"mode" msgpack:"mode"`
-}
-
 // Goal defines what a questionnaire aims to achieve.
 type Goal struct {
 	// Description is freeform text describing the questionnaire purpose.
@@ -51,10 +21,9 @@ type Goal struct {
 	// ResultSchema is an empty struct instance defining the structured output fields
 	// the caller wants to extract. The library reflects on it to build a JSON schema.
 	ResultSchema any
-	// PredefinedQuestions is an optional list of questions the caller wants asked.
-	PredefinedQuestions []PredefinedQuestion
-	// Strategy controls how predefined questions interact with LLM-generated ones.
-	Strategy GenerationStrategy
+	// Language is the language the LLM should use for the conversation (e.g. "English", "Deutsch").
+	// If empty, defaults to English.
+	Language string
 }
 
 // Message represents a single message in a conversation history.
@@ -67,7 +36,7 @@ type Message struct {
 type Question struct {
 	Text    string       `json:"text" msgpack:"text"`
 	Type    QuestionType `json:"type" msgpack:"type"`
-	Options []string     `json:"options,omitempty" msgpack:"options,omitempty"` // nil for freeform questions
+	Options []string     `json:"options" msgpack:"options"` // empty for freeform questions
 }
 
 // TurnResult holds the LLM-populated result data as raw JSON for later mapping.
@@ -78,10 +47,10 @@ type TurnResult struct {
 
 // TurnResponse is what the LLM returns for each turn.
 type TurnResponse struct {
-	Questions        []Question  `json:"questions"`
-	Progress         int         `json:"progress"`
-	Result           *TurnResult `json:"result,omitempty"`
-	CoveredQuestions []int       `json:"covered_questions,omitempty"`
+	Message   string      `json:"message"`
+	Questions []Question  `json:"questions"`
+	Progress  int         `json:"progress"`
+	Result    *TurnResult `json:"result"`
 }
 
 // Result holds the final output of a completed questionnaire.
@@ -95,6 +64,7 @@ type Result struct {
 
 // SubmitResponse is returned from Engine.Submit with the next questions, progress, and optional result.
 type SubmitResponse struct {
+	Message   string     `json:"message"`
 	Questions []Question `json:"questions"`
 	Progress  int        `json:"progress"`
 	Done      bool       `json:"done"`
@@ -109,7 +79,4 @@ type GenerateRequest struct {
 	Messages []Message
 	// ResultSchemaJSON is the pre-generated JSON schema for the result.
 	ResultSchemaJSON json.RawMessage
-	// SystemPrompt overrides the default buildSystemPrompt output when set.
-	// Used by the engine for finalization prompts.
-	SystemPrompt string
 }

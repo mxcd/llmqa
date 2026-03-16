@@ -26,7 +26,7 @@ type OpenRouterProvider struct {
 // It applies sensible defaults and then any options provided.
 func NewOpenRouterProvider(apiKey string, opts ...ProviderOption) *OpenRouterProvider {
 	p := &OpenRouterProvider{
-		model:      "openai/gpt-4o",
+		model:      "anthropic/claude-haiku-4.5",
 		maxRetries: 3,
 	}
 
@@ -50,11 +50,7 @@ func NewOpenRouterProvider(apiKey string, opts ...ProviderOption) *OpenRouterPro
 // GenerateQuestions sends a structured output request to OpenRouter and returns
 // the parsed TurnResponse containing the next batch of questions.
 func (p *OpenRouterProvider) GenerateQuestions(ctx context.Context, req *GenerateRequest) (*TurnResponse, error) {
-	// Use explicit system prompt if provided, otherwise build from goal.
-	systemPrompt := req.SystemPrompt
-	if systemPrompt == "" {
-		systemPrompt = buildSystemPrompt(req.Goal, req.ResultSchemaJSON)
-	}
+	systemPrompt := buildSystemPrompt(req.Goal, req.ResultSchemaJSON)
 
 	// Assemble messages: system first, then conversation history.
 	messages := []openrouter.ChatCompletionMessage{
@@ -95,30 +91,30 @@ func (p *OpenRouterProvider) GenerateQuestions(ctx context.Context, req *Generat
 		},
 	}
 
-	// Execute with retry.
-	op := func() (openrouter.ChatCompletionResponse, error) {
-		return p.client.CreateChatCompletion(ctx, chatReq)
+	// Execute with retry — includes response parsing so transient empty
+	// responses or malformed JSON are retried automatically.
+	op := func() (*TurnResponse, error) {
+		resp, err := p.client.CreateChatCompletion(ctx, chatReq)
+		if err != nil {
+			return nil, err
+		}
+
+		if len(resp.Choices) == 0 {
+			return nil, errors.New("llmqa: no choices in response")
+		}
+
+		content := resp.Choices[0].Message.Content.Text
+		if content == "" {
+			return nil, errors.New("llmqa: empty response content")
+		}
+
+		var turnResp TurnResponse
+		if err := json.Unmarshal([]byte(content), &turnResp); err != nil {
+			return nil, err
+		}
+
+		return &turnResp, nil
 	}
 
-	resp, err := callWithRetry(ctx, op, p.maxRetries)
-	if err != nil {
-		return nil, err
-	}
-
-	// Parse response content as TurnResponse.
-	if len(resp.Choices) == 0 {
-		return nil, errors.New("llmqa: no choices in response")
-	}
-
-	content := resp.Choices[0].Message.Content.Text
-	if content == "" {
-		return nil, errors.New("llmqa: empty response content")
-	}
-
-	var turnResp TurnResponse
-	if err := json.Unmarshal([]byte(content), &turnResp); err != nil {
-		return nil, err
-	}
-
-	return &turnResp, nil
+	return callWithRetry(ctx, op, p.maxRetries)
 }

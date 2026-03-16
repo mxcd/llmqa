@@ -10,9 +10,7 @@ import (
 	"net/http"
 
 	"github.com/mxcd/go-config/config"
-	cache "github.com/mxcd/go-cache"
 	"github.com/mxcd/llmqa"
-	"github.com/redis/go-redis/v9"
 )
 
 //go:embed templates/*.html
@@ -24,7 +22,6 @@ var staticFS embed.FS
 func main() {
 	err := config.LoadConfig([]config.Value{
 		config.String("OPENROUTER_API_KEY").NotEmpty().Sensitive(),
-		config.String("REDIS_URL").Default("localhost:6379"),
 		config.Int("PORT").Default(8080),
 	})
 	if err != nil {
@@ -33,25 +30,15 @@ func main() {
 	config.Print()
 
 	apiKey := config.Get().String("OPENROUTER_API_KEY")
-	redisURL := config.Get().String("REDIS_URL")
 	port := config.Get().Int("PORT")
 
-	provider := llmqa.NewOpenRouterProvider(apiKey)
-
-	store, err := cache.NewRedisStorageBackend[string, llmqa.Session](
-		&cache.RedisStorageBackendOptions[string]{
-			RedisOptions: &redis.Options{Addr: redisURL},
-			KeyPrefix:    "llmqa:session",
-			TTL:          0,
-			CacheKey:     &cache.StringCacheKey{},
-		},
-	)
-	if err != nil {
-		log.Fatalf("failed to create redis store: %v", err)
+	store := llmqa.NewMemoryStore()
+	engines := make(map[string]*llmqa.Engine, len(Models))
+	for _, m := range Models {
+		provider := llmqa.NewOpenRouterProvider(apiKey, llmqa.WithModel(m.ID))
+		engines[m.ID] = llmqa.NewEngine(provider, store)
 	}
-	defer store.Close()
-
-	engine := llmqa.NewEngine(provider, store)
+	defaultModel := Models[0].ID
 
 	funcMap := template.FuncMap{
 		"formatJSON": func(data any) string {
@@ -82,9 +69,9 @@ func main() {
 		log.Fatalf("failed to create static sub FS: %v", err)
 	}
 
-	http.HandleFunc("/", handleIndex(tmpl))
-	http.HandleFunc("/start", handleStart(engine, tmpl))
-	http.HandleFunc("/submit", handleSubmit(engine, tmpl))
+	http.HandleFunc("/", handleIndex(tmpl, Models))
+	http.HandleFunc("/start", handleStart(engines, defaultModel, tmpl))
+	http.HandleFunc("/submit", handleSubmit(engines, defaultModel, tmpl))
 	http.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticSub))))
 
 	addr := fmt.Sprintf(":%d", port)

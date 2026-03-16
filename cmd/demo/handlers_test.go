@@ -13,10 +13,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/alicebob/miniredis/v2"
-	cache "github.com/mxcd/go-cache"
 	"github.com/mxcd/llmqa"
-	"github.com/redis/go-redis/v9"
 )
 
 // demoMockProvider implements llmqa.Provider for demo handler tests.
@@ -37,25 +34,20 @@ func (m *demoMockProvider) GenerateQuestions(ctx context.Context, req *llmqa.Gen
 	return resp, nil
 }
 
+const testModel = "test-model"
+
 func setupTestEngine(t *testing.T, responses []*llmqa.TurnResponse) *llmqa.Engine {
 	t.Helper()
-	s := miniredis.RunT(t)
-
-	store, err := cache.NewRedisStorageBackend[string, llmqa.Session](
-		&cache.RedisStorageBackendOptions[string]{
-			RedisOptions: &redis.Options{Addr: s.Addr()},
-			KeyPrefix:    "llmqa:test:session",
-			TTL:          0,
-			CacheKey:     &cache.StringCacheKey{},
-		},
-	)
-	if err != nil {
-		t.Fatalf("failed to create test store: %v", err)
-	}
-	t.Cleanup(func() { store.Close() })
-
+	store := llmqa.NewMemoryStore()
 	provider := &demoMockProvider{responses: responses}
-	return llmqa.NewEngine(provider, store, llmqa.WithInputScanning(false), llmqa.WithOutputValidation(false))
+	return llmqa.NewEngine(provider, store)
+}
+
+func setupTestEngines(t *testing.T, responses []*llmqa.TurnResponse) map[string]*llmqa.Engine {
+	t.Helper()
+	return map[string]*llmqa.Engine{
+		testModel: setupTestEngine(t, responses),
+	}
 }
 
 func setupTestTemplate(t *testing.T) *template.Template {
@@ -85,11 +77,11 @@ func setupTestTemplate(t *testing.T) *template.Template {
 }
 
 func TestServerIndex(t *testing.T) {
-	engine := setupTestEngine(t, nil)
+	setupTestEngine(t, nil)
 	tmpl := setupTestTemplate(t)
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/", handleIndex(tmpl))
+	mux.HandleFunc("/", handleIndex(tmpl, Models))
 
 	ts := httptest.NewServer(mux)
 	defer ts.Close()
@@ -110,18 +102,16 @@ func TestServerIndex(t *testing.T) {
 	}
 
 	html := string(bodyBytes)
-	if !strings.Contains(html, "llmqa Demo") {
-		t.Error("expected body to contain 'llmqa Demo'")
+	if !strings.Contains(html, "llmqa") {
+		t.Error("expected body to contain 'llmqa'")
 	}
 	if !strings.Contains(html, "Job Profile") {
 		t.Error("expected body to contain 'Job Profile' preset")
 	}
-
-	_ = engine // engine created for completeness but index doesn't use it
 }
 
 func TestStartSession(t *testing.T) {
-	engine := setupTestEngine(t, []*llmqa.TurnResponse{
+	engines := setupTestEngines(t, []*llmqa.TurnResponse{
 		{
 			Questions: []llmqa.Question{
 				{Text: "What is your job title?", Type: llmqa.QuestionTypeFreeform},
@@ -132,13 +122,14 @@ func TestStartSession(t *testing.T) {
 	tmpl := setupTestTemplate(t)
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/start", handleStart(engine, tmpl))
+	mux.HandleFunc("/start", handleStart(engines, testModel, tmpl))
 
 	ts := httptest.NewServer(mux)
 	defer ts.Close()
 
 	form := url.Values{}
 	form.Set("preset", "0")
+	form.Set("model", testModel)
 
 	resp, err := http.PostForm(ts.URL+"/start", form)
 	if err != nil {
@@ -165,7 +156,7 @@ func TestStartSession(t *testing.T) {
 }
 
 func TestSubmitAnswer(t *testing.T) {
-	engine := setupTestEngine(t, []*llmqa.TurnResponse{
+	engines := setupTestEngines(t, []*llmqa.TurnResponse{
 		// Response for Start
 		{
 			Questions: []llmqa.Question{
@@ -188,13 +179,13 @@ func TestSubmitAnswer(t *testing.T) {
 		Description:  Presets[0].Description,
 		ResultSchema: Presets[0].ResultSchema,
 	}
-	sessionID, _, err := engine.Start(context.Background(), goal)
+	sessionID, _, err := engines[testModel].Start(context.Background(), goal)
 	if err != nil {
 		t.Fatalf("engine.Start failed: %v", err)
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/submit", handleSubmit(engine, tmpl))
+	mux.HandleFunc("/submit", handleSubmit(engines, testModel, tmpl))
 
 	ts := httptest.NewServer(mux)
 	defer ts.Close()
@@ -219,9 +210,7 @@ func TestSubmitAnswer(t *testing.T) {
 	}
 
 	html := string(bodyBytes)
-	if !strings.Contains(html, "chat-bubble user") {
-		t.Error("expected response to contain user chat bubble")
-	}
+	// User bubble is now shown immediately via JavaScript, not in server response
 	if !strings.Contains(html, "What industry?") {
 		t.Error("expected response to contain next question")
 	}
